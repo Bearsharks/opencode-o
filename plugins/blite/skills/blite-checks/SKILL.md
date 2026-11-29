@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 목표는 통과하는 것과 성공 정의가 이루어지는 것이 같은 검증 방법이다. 통과해도 목적이 실패하는 경우도, 목적이 이루어졌는데 통과하지 못하는 경우도 남지 않아야 한다. 관찰 수단이 돌았다는 것만으로는 부족하다.
 
-아직 읽지 않았다면 [전역 지침](../../instructions/global.md), [리드 지침](../../instructions/roles/lead.md), [bstack-run](../../docs/bstack-run.md)을 먼저 읽는다.
+아직 읽지 않았다면 [전역 지침](../../instructions/global.md), [리드 지침](../../instructions/roles/lead.md), [blite-flow](../../docs/blite-flow.md)를 먼저 읽는다.
 
 전제 조건은 검증할 요구사항과 각각의 성공 정의다.
 
@@ -24,6 +24,6 @@ disable-model-invocation: true
 
 - 사용자에게 제안해 허락받은 판을 작업 폴더의 `checks.md`에 [템플릿](references/template/checks.md)대로 쓴다. 목적 칸에는 성공 정의를 그대로 옮긴다.
 - 이전에 확정된 행은 덮어쓰지 않는다. 검증 방법을 바꿔야 하면 같은 F-ID로 새 행을 표 아래에 덧붙이고, 근거 칸에 바꾼 이유와 출처를 적는다. 아래 행이 위 행을 대신한다.
-- **검수:** 승인받은 초안을 커밋하고 [문서 검수](../../docs/bstack-run.md#verify-a-single-file-review)의 `run --role review --document checks`로 맡긴다. 확정된 표를 고칠 때는 `--previous <확정 커밋>:<경로>`를 붙인다. 재검수는 그 검수 ID에 `ask`로 맡긴다.
+- **검수:** 승인받은 초안을 커밋하고 [blite-flow](../../docs/blite-flow.md#plan-review)의 `plan-review checks`로 맡긴다. 재검수는 `plan-review ask <검수 ID>`로 맡긴다.
   - `nothing missed | <커밋>`을 받으면 그 커밋의 `checks.md`가 **확정본**이다.
   - 지적을 받아 사용자 결정이 필요하거나 허락받은 방법·판정 기준이 바뀌면, 바뀔 문안을 보여 허락받고 반영해 커밋한 뒤 다시 맡긴다.

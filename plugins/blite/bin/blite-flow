@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Keep a lead's feature flow: stages, dialogue evidence, plan reviews, and the implementation gate.
+
+Workers are started with bstack-agent-run; this tool never runs a worker itself.
+"""
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import lead_dialogue
+
+SCRIPT = Path(__file__).resolve()
+PLUGIN_ROOT = SCRIPT.parent.parent
+STATE = PLUGIN_ROOT / "state" / "flow"
+AGENT = PLUGIN_ROOT / "bin" / "bstack-agent-run"
+FULL_OID = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
+RUN_ID = re.compile(r"\d{8}-\d{6}-plan-review-[0-9a-f]{4}")
+
+
+class UsageError(Exception):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def git(cwd, *args):
+    proc = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def checkout_root(cwd):
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    return Path(os.fsdecode(top.removesuffix(b"\n"))).resolve() if top else None
+
+
+def policy():
+    text = (PLUGIN_ROOT / "playbook.md").read_text(encoding="utf-8")
+    found = re.search(r"^<!-- blite-flow policy\n(.+)\n-->$", text, re.M)
+    if not found:
+        raise UsageError("missing blite-flow policy in playbook.md")
+    return json.loads(found[1])
+
+
+def work_name(path, rules):
+    """Identify one feature before and after its work folder is archived."""
+    parts, root = Path(path).parts, Path(rules["work_root"]).parts
+    if parts[:len(root)] != root:
+        raise UsageError("expected a repository-relative feature work folder")
+    parts = parts[len(root):]
+    if len(parts) == 2 and parts[0] == rules["archive"]:
+        parts = parts[1:]
+    if (len(parts) != 1 or parts[0] == rules["archive"] or
+            not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", parts[0])):
+        raise UsageError("expected a feature work folder with a lowercase kebab-case name")
+    return (Path(*root) / parts[0]).as_posix()
+
+
+def work_folder(checkout, work, rules):
+    """The feature's one present folder: in progress or archived."""
+    name = Path(work).name
+    root = Path(rules["work_root"])
+    present = [path for path in (root / name, root / rules["archive"] / name) if (checkout / path).is_dir()]
+    if len(present) != 1:
+        raise UsageError(f"expected one work folder for {work} in {checkout}")
+    return present[0]
+
+
+def lead():
+    try:
+        return lead_dialogue.environment()
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+
+
+def current(session, transcript):
+    try:
+        return lead_dialogue.sync(STATE, session, transcript)
+    except lead_dialogue.Broken as error:
+        raise UsageError(f"cannot verify the lead dialogue: {error}") from error
+
+
+# Stages
+
+def stage(args):
+    rules = policy()
+    session, transcript = lead()
+    value = args.stage
+    if value != "end":
+        if not re.fullmatch(r"[1-9][0-9]*", value) or not 1 <= int(value) <= rules["lead_stages"]:
+            raise UsageError("unknown lead stage")
+        value = int(value)
+    if value == 1 and not args.work:
+        raise UsageError("stage 1 requires --work")
+    checkout = checkout_root(Path.cwd())
+    if not checkout:
+        raise UsageError("mark the stage from the feature checkout")
+    work = work_name(args.work, rules) if args.work else None
+
+    def decide(rows, active):
+        if active:
+            if active["checkout"] != str(checkout) or (work and work != active["work"]):
+                raise UsageError("finish the current feature's stages before starting another")
+            if value == active["stage"]:
+                return None
+            if value != "end" and value != active["stage"] + 1:
+                raise UsageError("lead stages advance one step at a time and do not go backward")
+            return {"stage": value, "work": active["work"], "checkout": active["checkout"]}
+        if value != 1:
+            raise UsageError("no active feature; start with stage 1 --work")
+        if any(row.get("type") == "stage" and row["work"] == work and row["checkout"] == str(checkout)
+               for row in rows):
+            raise UsageError("this feature's stages are already closed in this session")
+        return {"stage": 1, "work": work, "checkout": str(checkout)}
+
+    try:
+        _, active = lead_dialogue.begin_stage(STATE, session, transcript, decide)
+    except lead_dialogue.Broken as error:
+        raise UsageError(f"cannot verify the lead dialogue: {error}") from error
+    shown = active or {"stage": "end"}
+    print("blite-flow stage " + lead_dialogue.json_line({key: shown.get(key) for key in lead_dialogue.SCOPE}))
+    return 0
+
+
+# Plan review records
+
+def records_dir():
+    return STATE / "reviews"
+
+
+@contextmanager
+def review_lock():
+    directory = records_dir()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def load_records(checkout, work):
+    records = []
+    for path in records_dir().glob("*.json"):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if record["checkout"] == str(checkout) and record["work"] == work:
+            records.append(record)
+    return sorted(records, key=lambda record: (record["at"], record["run"]))
+
+
+def agent(*args, stdin=None, cwd=None):
+    env = {key: value for key, value in os.environ.items() if key != "BSTACK_FAST"}
+    return subprocess.run([str(AGENT), *args], input=stdin, capture_output=True, text=True,
+                          encoding="utf-8", env=env, cwd=cwd)
+
+
+def run_state(record, cwd):
+    proc = agent("status", record["run"], cwd=cwd)
+    if proc.returncode != 0:
+        raise UsageError(f"cannot read plan review run {record['run']}: {proc.stderr.strip()}")
+    meta = json.loads(proc.stdout)
+    if meta["role"] != "plan-review":
+        raise UsageError(f"not a plan review run: {record['run']}")
+    answer = ""
+    if meta["status"] == "done":
+        answer = agent("result", record["run"], cwd=cwd).stdout
+    return meta, answer
+
+
+def answered(record, cwd):
+    """A reviewer turn counts as received only when it finished with an answer."""
+    meta, answer = run_state(record, cwd)
+    return meta["status"] == "done" and meta["exit_code"] == 0 and bool(answer.strip())
+
+
+def approved_pin(checkout, record):
+    """The commit a clean verdict names, validated as the draft or one correction of it."""
+    meta, answer = run_state(record, checkout)
+    if meta["status"] == "running":
+        raise UsageError(f"wait for plan review {record['run']} to finish")
+    if meta["status"] != "done" or meta["exit_code"] != 0:
+        raise UsageError(f"plan review {record['run']} did not complete")
+    verdict = re.fullmatch(rf"STATUS: done\nEVIDENCE: nothing missed \| ({FULL_OID})", answer.rstrip("\r\n"))
+    if not verdict:
+        raise UsageError(f"plan review {record['run']} has not declared nothing missed at a full commit SHA")
+    draft, path = record["pin"].split(":", 1)
+    final = verdict[1]
+    if git(checkout, "rev-parse", "--verify", f"{final}^{{commit}}") != final.encode() + b"\n":
+        raise UsageError(f"not a commit in this repository: {final}")
+    if final != draft:
+        parents = git(checkout, "rev-list", "--parents", "-n", "1", final)
+        changed = git(checkout, "diff", "--name-only", "--no-renames", "-z", draft, final, "--")
+        if parents != f"{final} {draft}\n".encode() or changed != os.fsencode(path) + b"\0":
+            raise UsageError("a reviewer correction must be one commit on the draft changing only the candidate")
+    return f"{final}:{path}"
+
+
+def committed_clean(checkout, relative):
+    """Git reports no staged or unstaged change, and HEAD holds a regular file at the path."""
+    entry = git(checkout, "ls-tree", "HEAD", "--", relative)
+    status = git(checkout, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--", relative)
+    file = checkout / relative
+    return (bool(entry) and entry.split(b" ", 1)[0] == b"100644" and status == b"" and
+            file.is_file() and file.resolve() == file)
+
+
+def blob(checkout, pin):
+    return git(checkout, "cat-file", "blob", pin)
+
+
+def latest_approval(checkout, records, document):
+    """The most recent approved version of a document, or None."""
+    for record in reversed([record for record in records if record["document"] == document]):
+        try:
+            return approved_pin(checkout, record)
+        except UsageError:
+            continue
+    return None
+
+
+def current_approval(checkout, records, document, folder, rules, requirements=None):
+    """The approval the current document stands on, or a refusal naming what to settle."""
+    spec = rules["plan_reviews"][document]
+    relative = (folder / spec["file"]).as_posix()
+    mine = [record for record in records if record["document"] == document]
+    if not mine:
+        raise UsageError(f"{relative}: no plan review; run blite-flow plan-review {document}")
+    try:
+        pin = approved_pin(checkout, mine[-1])
+    except UsageError as error:
+        raise UsageError(f"{relative}: {error}") from error
+    if blob(checkout, f"HEAD:{relative}") != blob(checkout, pin) or not committed_clean(checkout, relative):
+        raise UsageError(f"{relative} differs from the approved version at {pin}; review the current version")
+    if requirements is not None:
+        reviewed = mine[-1].get("requirements")
+        if not reviewed or blob(checkout, reviewed) != blob(checkout, requirements):
+            raise UsageError(f"{relative}: review it against the current approved requirements")
+    return pin
+
+
+def approvals(checkout, work, rules):
+    records = load_records(checkout, work)
+    folder = work_folder(checkout, work, rules)
+    pins = {}
+    for document, spec in rules["plan_reviews"].items():
+        requirement = pins.get(spec["requires"]) if spec.get("requires") else None
+        pins[document] = current_approval(checkout, records, document, folder, rules, requirement)
+    return folder, pins
+
+
+# Plan review
+
+def dialogue_block(rows):
+    visible = ("id", "turn", "stage", "role", "parts")
+    return "".join(lead_dialogue.json_line({key: row[key] for key in visible}) + "\n" for row in rows)
+
+
+def plan_review(args):
+    rules = policy()
+    session, transcript = lead()
+    checkout = checkout_root(Path.cwd())
+    with review_lock():
+        rows, active, branch = current(session, transcript)
+        if not active:
+            raise UsageError("no active feature in this lead session; start with blite-flow stage 1 --work")
+        if not checkout or str(checkout) != active["checkout"]:
+            raise UsageError(f"run plan reviews from the feature checkout: {active['checkout']}")
+        records = load_records(checkout, active["work"])
+        parent = None
+        if args.target == "ask":
+            if not args.id or not RUN_ID.fullmatch(args.id):
+                raise UsageError("expected plan-review ask ID")
+            parent = next((record for record in records if record["run"] == args.id), None)
+            if parent is None:
+                raise UsageError(f"{args.id} is not a plan review of this feature in this checkout")
+            document = parent["document"]
+        elif args.id:
+            raise UsageError("a new plan review takes no ID; use plan-review ask ID to continue one")
+        else:
+            document = args.target
+        spec = rules["plan_reviews"].get(document)
+        if not spec:
+            raise UsageError("unknown plan document; use " + " or ".join(rules["plan_reviews"]))
+
+        folder = work_folder(checkout, active["work"], rules)
+        candidate = (folder / spec["file"]).as_posix()
+        head = git(checkout, "rev-parse", "--verify", "HEAD")
+        if not head or not committed_clean(checkout, candidate):
+            raise UsageError(f"{candidate}: commit the draft, with no staged or unstaged change, first")
+        pin = f"{head.decode().strip()}:{candidate}"
+        requirements = None
+        if spec.get("requires"):
+            requirements = current_approval(checkout, records, spec["requires"], folder, rules)
+        previous = latest_approval(checkout, records, document)
+
+        mine = [row for row in rows if row.get("role") and all(row[key] == active[key] for key in lead_dialogue.SCOPE)]
+        cursor = 0
+        if parent:
+            turns = [record for record in records if record["reviewer"] == parent["reviewer"]]
+            if any(run_state(record, checkout)[0]["status"] == "running" for record in turns):
+                raise UsageError("wait for this reviewer's running turn before asking again")
+            cursor = max([record["through"] for record in turns
+                          if record["session"] == session and answered(record, checkout)] or [0])
+            if any(row["seq"] <= cursor and row["id"] not in branch for row in mine):
+                raise UsageError("this reviewer saw dialogue that was since rewound; start a new plan review")
+        pending = [row for row in mine if row["seq"] > cursor and row["id"] in branch]
+        if not parent and not pending:
+            raise UsageError("no recorded dialogue in the current stage")
+
+        skill = PLUGIN_ROOT / "skills" / spec["skill"]
+        brief = (skill / "references" / "reviewer.md").read_text(encoding="utf-8").rstrip()
+        brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {pin}\n"
+        if requirements:
+            brief += f"Approved requirements: {requirements}\n"
+        if previous:
+            brief += f"Previous approved version: {previous}\n"
+        if pending:
+            brief += ("\nApproval source: new lead dialogue; keep earlier approval evidence in this session. "
+                      "Cite the relevant message IDs; do not read the lead's private logs.\n\n```jsonl\n"
+                      + dialogue_block(pending) + "```\n")
+        else:
+            brief += "\nApproval source: lead dialogue previously supplied in this reviewer session.\n"
+
+        route = (["ask", parent["run"]] if parent else
+                 ["run", "--role", "plan-review", "--title", f"plan-review {document} {active['work']}"])
+        launched = agent(*route, "--no-live-input", "--bg", "--brief", "-", stdin=brief, cwd=checkout)
+        if launched.returncode != 0:
+            sys.stderr.write(launched.stderr)
+            return launched.returncode
+        run = re.fullmatch(r"id=(\S+)\n", launched.stdout)[1]
+        record = {"run": run, "reviewer": parent["reviewer"] if parent else run, "session": session,
+                  "checkout": str(checkout), "work": active["work"], "document": document,
+                  "stage": active["stage"], "pin": pin, "previous": previous, "requirements": requirements,
+                  "through": max([row["seq"] for row in pending] or [cursor]), "at": now()}
+        path = records_dir() / f"{run}.json"
+        path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"id={run}", flush=True)
+    if args.bg:
+        return 0
+    waited = agent("wait", run, cwd=checkout)
+    sys.stdout.write(waited.stdout)
+    sys.stderr.write(waited.stderr)
+    if waited.returncode != 0:
+        return waited.returncode
+    meta = json.loads(agent("status", run, cwd=checkout).stdout)
+    return 0 if meta["status"] == "done" else (meta["exit_code"] or 1)
+
+
+# Implementation gate, called by bstack-agent-run before an impl or hard launch
+
+def check_launch():
+    request = json.load(sys.stdin)
+    rules = policy()
+    checkout = checkout_root(Path(request["cwd"]))
+    bound = request.get("parent")
+    try:
+        session, transcript = lead_dialogue.environment()
+    except ValueError:
+        session = None
+    active = current(session, transcript)[1] if session else None
+    if bound:
+        if not checkout or str(checkout) != bound["checkout"]:
+            raise UsageError(f"continue this work in its original checkout: {bound['checkout']}")
+        if not active or active["work"] != bound["work"] or active["checkout"] != bound["checkout"]:
+            raise UsageError(f"continue {bound['work']} from the lead session recording its stages")
+    elif not active:
+        print("{}")  # Not feature work: nothing to check.
+        return 0
+    elif not checkout or str(checkout) != active["checkout"]:
+        raise UsageError(f"launch {active['work']} work from its checkout: {active['checkout']}")
+    if request.get("worktree") is not None:
+        raise UsageError("launch from the feature checkout without --worktree")
+    start = rules["implement_from_stage"]
+    if active["stage"] < start:
+        raise UsageError(f"implementation starts at stage {start}; {active['work']} is at stage {active['stage']}")
+    folder, pins = approvals(checkout, active["work"], rules)
+    files = {document: (folder / rules["plan_reviews"][document]["file"]).as_posix() for document in pins}
+    brief = ("## Approved plan documents\n\nUse these Git pins instead of drafts for this checkout. "
+             "If the brief pins a separate target, use that target's own inputs.\n"
+             + "".join(f"- `{files[document]}`: `{pin}`\n" for document, pin in pins.items()))
+    data = {key: active[key] for key in ("work", "checkout")}
+    print(json.dumps({"brief": brief, "data": data}, ensure_ascii=False))
+    return 0
+
+
+def parser():
+    cli = argparse.ArgumentParser(description=__doc__)
+    commands = cli.add_subparsers(dest="command", required=True)
+    stage_command = commands.add_parser("stage", help="start the next lead stage, or end the feature")
+    stage_command.add_argument("stage", metavar="NUMBER|end")
+    stage_command.add_argument("--work", metavar="PATH", help="repository-relative feature work folder")
+    review = commands.add_parser("plan-review", help="review a plan document, or ask its reviewer again")
+    review.add_argument("target", metavar="DOCUMENT|ask")
+    review.add_argument("id", nargs="?")
+    review.add_argument("--bg", action="store_true")
+    commands.add_parser("check-launch", help="gate an implementation launch (called by bstack-agent-run)")
+    return cli
+
+
+def main():
+    if sys.argv[1:] == ["_lead-hook"]:
+        return lead_dialogue.hook(STATE)
+    args = parser().parse_args()
+    if args.command == "stage":
+        return stage(args)
+    if args.command == "plan-review":
+        return plan_review(args)
+    return check_launch()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (UsageError, OSError, ValueError) as error:
+        print(f"blite-flow: {error}", file=sys.stderr)
+        sys.exit(2)

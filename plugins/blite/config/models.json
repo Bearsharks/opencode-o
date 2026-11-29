@@ -4,15 +4,25 @@
     "impl": "openai/gpt-6.2-sol",
     "hard": "openai/gpt-6.2-astra",
     "explore": "openai/gpt-6-luna-fast",
-    "review": "openai/gpt-6.2-sol"
+    "plan-review": "openai/gpt-6.2-sol",
+    "feature-review": "openai/gpt-6.2-sol"
   },
   "preamble": {
     "common": "instructions/global.md",
     "impl": "instructions/roles/impl.md",
     "hard": "instructions/roles/impl.md",
     "explore": "instructions/roles/explore.md",
-    "review": "instructions/roles/review.md"
+    "plan-review": "instructions/roles/plan-review.md",
+    "feature-review": "instructions/roles/feature-review.md"
   },
+  "guard": {
+    "impl": ["bin/blite-flow", "check-launch"],
+    "hard": ["bin/blite-flow", "check-launch"]
+  },
+  "worker_env_drop": [
+    "BLITE_LEAD_SESSION",
+    "BLITE_LEAD_TRANSCRIPT"
+  ],
   "fast": {
     "openai/gpt-6.2-sol": "openai/gpt-6.2-sol-fast",
     "openai/gpt-6.2-astra": "openai/gpt-6.2-astra-fast",
@@ -21,7 +31,7 @@
   "claude": {
     "permission_mode": "acceptEdits",
     "allowed_tools": [
-      "Bash(<plugin-dir>/bin/bstack-run:*)"
+      "Bash(<plugin-dir>/bin/bstack-agent-run:*)"
     ]
   },
   "deny": [

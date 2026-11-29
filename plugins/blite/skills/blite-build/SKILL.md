@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 The goal is an implementation whose verification methods pass because the success they check is met, delivered as a PR a reviewer can judge at one fixed head.
 
-If you are the lead, first read [Every agent](../../instructions/global.md), [Lead](../../instructions/roles/lead.md), and [bstack-run](../../docs/bstack-run.md), unless you already have.
+If you are the lead, first read [Every agent](../../instructions/global.md), [Lead](../../instructions/roles/lead.md), and [bstack-agent-run](../../docs/bstack-agent-run.md), unless you already have.
 
 ## Code
 

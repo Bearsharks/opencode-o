@@ -6,9 +6,10 @@ disable-model-invocation: true
 
 # blite mode
 
-Read these four before you act on this request.
+Read these five before you act on this request.
 
 1. [Every agent](../../instructions/global.md): what holds for every agent, you included.
 2. [Lead](../../instructions/roles/lead.md): your role.
 3. [Feature playbook](../../playbook.md): which requests it covers, its steps, and their artifacts.
-4. [bstack-run](../../docs/bstack-run.md): the tool that runs workers.
+4. [bstack-agent-run](../../docs/bstack-agent-run.md): the tool that runs workers.
+5. [blite-flow](../../docs/blite-flow.md): the tool that keeps a feature's stages and plan reviews.

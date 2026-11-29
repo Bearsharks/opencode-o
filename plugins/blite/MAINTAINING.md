@@ -22,4 +22,4 @@ blite의 문서와 도구를 고칠 때 따르는 절차다. 작업 세션에는
 ## 검사
 
 - 스킬 검사는 `bash tests/validate-skills.sh`로 한다.
-- 도구 검사는 `python3 -m unittest discover -s tests/bstack-run`으로 한다.
+- 도구 검사는 `python3 -m unittest discover -s tests/bstack-agent-run`과 `python3 -m unittest discover -s tests/blite-flow`로 한다.

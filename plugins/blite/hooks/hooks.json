@@ -10,7 +10,7 @@
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/bstack-run\" _lead-hook",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/blite-flow\" _lead-hook",
             "timeout": 10
           }
         ]
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/bstack-run\" _lead-hook",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/blite-flow\" _lead-hook",
             "timeout": 10
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/bstack-run\" _lead-hook",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/blite-flow\" _lead-hook",
             "timeout": 10
           }
         ]
