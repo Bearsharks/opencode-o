@@ -21,9 +21,9 @@ Six steps take one feature from request to merge. A step is finished when its ar
 
 ## Reviewed handoffs
 
-Before starting or resuming step 2 or 3, use `bstack-run status` and `bstack-run result` to read the latest completed PRD review with exit code 0. Read `index.md` at its `nothing missed` pin with `git show`. If that result is missing or the current PRD differs, settle the PRD review before proceeding. Step 3 takes its success definitions from that pin.
+Before starting or resuming step 2 or 3, read the latest PRD review's result with `bstack-run result`. If it is not `nothing missed`, or the current PRD differs from the commit it names, settle the PRD review first. Steps 2 and 3 work from `index.md` at that commit, read with `git show`.
 
-Delegate implementation and rework with `bstack-run run --role impl …` or `bstack-run ask …` from the feature checkout. If the launcher rejects an artifact, settle its review before delegating. No second sign-off is needed when the reviewer made the correction. Show the user the artifact at the review's Git pin, not a reconstruction from chat or from a draft.
+Delegate implementation and rework from step 4 on, with `bstack-run run --role impl …` or `bstack-run ask …` from the feature checkout. If the launcher refuses, settle the review it names, then delegate. No second sign-off is needed when the reviewer made the correction. Show the user the artifact at the commit its review named, not a reconstruction from chat or from a draft.
 
 ## After step 3
 
@@ -31,7 +31,7 @@ Committing and pushing the feature branch, opening the PR, merging a PR that pas
 
 ## Rework
 
-If a fix brings the implementation into line with the approved requirements, design, and verification methods, send it back to implementation without asking for approval again. If any of those agreements need to change, revise them in dependency order: requirements, design, then verification. Get the user's approval and settle any required document review for the changed parts before delegating again. Keep the current stage while revising earlier artifacts.
+If a fix brings the implementation into line with the approved requirements, design, and verification methods, send it back to implementation without asking for approval again. If any of those agreements need to change, interrupt any implementation worker still running, then revise them in dependency order: requirements, design, then verification. Get the user's approval for each change. Settle the review of each revised document before delegating again; after a change to the requirements, that includes the verification methods even when `checks.md` is unchanged. Keep the current stage while revising earlier artifacts.
 
 ## When review does not pass
 

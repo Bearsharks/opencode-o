@@ -36,7 +36,7 @@ A role selects a model and an instruction file from `config/models.json`; `confi
 
 ## Record lead dialogue
 
-Use `bstack-run stage 1 --work .bstack/<name>`, `bstack-run stage <number>`, and `bstack-run stage end` as direct foreground Bash calls from the repository, not inside a compound command. Start or resume Claude Code with the plugin enabled so its `SessionStart` hook can identify the current session. Turn-end and pre-compaction hooks sync the active conversation into `state/lead/<session-id>.jsonl` inside the plugin. Each dialogue record has a message ID, turn ID, stage, and speaker. The log is local and Git-ignored; do not commit it or copy it into Git. It records text and question/answer exchanges, not hidden reasoning, ordinary tool output, or attachment contents.
+Call `bstack-run stage 1 --work .bstack/<name>`, `bstack-run stage <number>`, and `bstack-run stage end` as direct foreground Bash calls from the repository, not inside a compound command, in a Claude Code session with the plugin enabled. Each prints a `bstack-stage` line, and a stage out of order is refused. Document review takes its dialogue from the stage these calls set. The dialogue log under `state/lead/` is local; do not commit it or copy it into Git.
 
 ## Verify a single-file review
 
@@ -46,12 +46,14 @@ bstack-run run --role review --document checks [--previous SHA:PATH] [--bg]
 bstack-run ask ID [--previous SHA:PATH] [--bg]
 ```
 
-Run from the feature checkout. The runner finds the document in the active feature folder, pins it to `HEAD`, and requires the worktree and index versions to match. `checks` also requires and attaches the current approved PRD Git pin from the review records. Use `--previous` when amending an earlier approved version; a follow-up inherits that pin. Do not write to the checkout while the reviewer works.
+Commit the draft, then run from the feature checkout. Add `--previous` with the approved version's pin when amending an approved document; `ask` keeps it. Add no brief or dialogue: the runner attaches the instructions, the draft, and the dialogue of the current stage. Do not write to the checkout while the reviewer works.
 
-Document review syncs the lead log immediately before launch and automatically attaches the current stage's original text. It stops if that stage has no dialogue. `ask ID` reuses the same document and reviewer, pins the new `HEAD`, and sends only messages that reviewer has not confirmed receiving. A completed reply confirms delivery even if its verdict is blocked; a failed, interrupted, or unanswered turn does not. A new reviewer gets the whole current-stage slice. This mode uses the configured reviewer, without model, launcher, fast-mode, or compaction overrides. Keep the private run briefs out of Git.
+The answer is `STATUS: done` with `EVIDENCE: nothing missed | <SHA>`, where that commit's file is the approved version, or `STATUS: blocked` with the findings. The runner refuses to start when the draft is not committed as it is in the checkout, when the current stage has no recorded dialogue, or, for `checks`, when the current PRD is not approved.
 
-Manual review still uses `--brief` or `--message` on both `run` and `ask` and does not read the lead log. When using a manual single-file review, include one `Candidate: <full draft commit SHA>:<repository-relative file path>` line and an authorized approval source.
+For a manual single-file review, pass `--brief` or `--message` and include one `Candidate: <full draft commit SHA>:<repository-relative file path>` line and the approval source yourself.
 
-For a guarded worker launch, `run` and `ask` find the latest review turns in the run history and attach the verified Git pins (`SHA:path`) to the worker brief. The current working file, staged file, and HEAD must all match each pin. For a Checks review produced by document mode, its approved PRD content must match the current approved PRD. If a reviewer made a correction, only the candidate file may differ in that commit. Missing reviews, newer unresolved turns, and mismatched files stop the launch before a worker or a launch record is created. Unrelated commits and an unchanged Git rename do not invalidate the review.
+## Guarded worker launch
 
-The launch policy is declared by the workflow, not by caller flags. The runner identifies the work folder from its documents in the checkout, including newly archived work on a feature branch, and keeps the work folder bound for `ask`. When several eligible folders are present, run from inside the intended work folder. For guarded launches, create or select the Git checkout before calling the runner instead of passing `--worktree`.
+`run --role impl|hard` and `ask` of such a run attach the approved PRD and Checks pins to the brief. They refuse to start when either review is missing or unresolved, when the current file differs from the approved one, or when the Checks review was not against the current approved PRD. Settle that review, then launch again.
+
+When several work folders are present, run from inside the intended one. Create or select the Git checkout before calling the runner instead of passing `--worktree`.

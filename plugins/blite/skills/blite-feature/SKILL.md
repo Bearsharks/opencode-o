@@ -29,6 +29,6 @@ disable-model-invocation: true
 
 사용자에게 제안해 허락받은 판을 작업 폴더의 `index.md`에 [템플릿](references/template/index.md)대로 쓴다. 다른 곳에 없는 실험·측정 결과는 작업 폴더의 `evidence/`에 두고 링크한다.
 
-- **검수:** 승인받은 초안을 커밋하고 [문서 검수](../../docs/bstack-run.md#verify-a-single-file-review)의 `run --role review --document prd`로 맡긴다. 재검수는 같은 검수에 `ask`로 맡긴다. 승인 원문은 Git에 옮겨 적지 않는다.
-  - 지적이 돌아오면 같은 이유로 놓친 곳이 없는지 PRD 전체를 본다. 사용자 결정이 필요하거나 이미 허락받은 내용이 바뀌면, 바뀔 문안을 보여 허락받고 승인된 변경을 초안에 반영한 뒤 다시 보낸다.
-  - **확정본**은 검수자가 `nothing missed`와 함께 결과에 남긴 커밋의 `index.md`다. 검수자가 원문에 맞춰 직접 보정한 판도 그 결과로 확정된다.
+- **검수:** 승인받은 초안을 커밋하고 [문서 검수](../../docs/bstack-run.md#verify-a-single-file-review)의 `run --role review --document prd`로 맡긴다. 확정된 PRD를 고칠 때는 `--previous <확정 커밋>:<경로>`를 붙인다. 재검수는 그 검수 ID에 `ask`로 맡긴다. 승인 원문은 Git에 옮겨 적지 않는다.
+  - `nothing missed | <커밋>`을 받으면 그 커밋의 `index.md`가 **확정본**이다. 검수자가 직접 보정했으면 보정한 커밋이 온다.
+  - 지적을 받으면 같은 이유로 놓친 곳이 없는지 PRD 전체를 본다. 사용자 결정이 필요하거나 이미 허락받은 내용이 바뀌면, 바뀔 문안을 보여 허락받고 반영해 커밋한 뒤 다시 맡긴다.

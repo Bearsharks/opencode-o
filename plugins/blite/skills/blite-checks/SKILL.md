@@ -24,6 +24,6 @@ disable-model-invocation: true
 
 - 사용자에게 제안해 허락받은 판을 작업 폴더의 `checks.md`에 [템플릿](references/template/checks.md)대로 쓴다. 목적 칸에는 성공 정의를 그대로 옮긴다.
 - 이전에 확정된 행은 덮어쓰지 않는다. 검증 방법을 바꿔야 하면 같은 F-ID로 새 행을 표 아래에 덧붙이고, 근거 칸에 바꾼 이유와 출처를 적는다. 아래 행이 위 행을 대신한다.
-- **검수:** 승인받은 초안을 커밋하고 [문서 검수](../../docs/bstack-run.md#verify-a-single-file-review)의 `run --role review --document checks`로 맡긴다. 재검수는 같은 검수에 `ask`로 맡긴다.
-  - 사용자 결정이 필요하거나 허락받은 방법·판정 기준이 바뀌면, 바뀔 문안을 보여 허락받고 그 답과 새 초안을 반영한 뒤 다시 보낸다.
-  - **확정본**은 검수자가 `nothing missed`와 함께 결과에 남긴 커밋의 `checks.md`다.
+- **검수:** 승인받은 초안을 커밋하고 [문서 검수](../../docs/bstack-run.md#verify-a-single-file-review)의 `run --role review --document checks`로 맡긴다. 확정된 표를 고칠 때는 `--previous <확정 커밋>:<경로>`를 붙인다. 재검수는 그 검수 ID에 `ask`로 맡긴다.
+  - `nothing missed | <커밋>`을 받으면 그 커밋의 `checks.md`가 **확정본**이다.
+  - 지적을 받아 사용자 결정이 필요하거나 허락받은 방법·판정 기준이 바뀌면, 바뀔 문안을 보여 허락받고 반영해 커밋한 뒤 다시 맡긴다.

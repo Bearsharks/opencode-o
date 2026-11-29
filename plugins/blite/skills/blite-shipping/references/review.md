@@ -4,7 +4,7 @@ Send one per perspective, with the other perspective's section removed.
 
 - **Perspective:** <structure | behavior>
 - **Candidate:** <repository, PR URL, base branch, full base and head SHAs>
-- **Criteria:** <paths at the pinned head of the user's request, the requirements, the design, and the verification methods>
+- **Criteria:** <paths at the pinned head of the requirements, the design, and the verification methods>
 - **Evidence and scope:** <diffs, logs, artifacts, the project's verification skill or named driver; for a re-review, the changes since the prior pins and the open findings>
 
 Confirm the pins before judging. The revision a checkout happens to start at is not a pin.
