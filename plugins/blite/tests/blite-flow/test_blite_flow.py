@@ -382,8 +382,14 @@ class BliteFlowTest(Harness):
         (self.cwd / "draft notes.txt").write_text("Untracked before the review\n", encoding="utf-8")
         stray = self.review("ask", moved.run, edits={checks: "fixed\n", "product.txt": "outside\n"}, code=1)
         self.assertEqual(stray.verdict, "blite-flow: not approved: files other than the candidate "
-                                        "changed during the review: product.txt")
+                                        f"changed during the review: product.txt; the reviewer's edits to {checks} "
+                                        "are left uncommitted")
         (self.cwd / "product.txt").unlink()
+        self.git("restore", "--", checks)
+        blocked = self.review("ask", moved.run, answer="STATUS: blocked\nEVIDENCE: a row is missing",
+                              edits={checks: "partly fixed\n"}, code=1)
+        self.assertEqual(blocked.verdict, "blite-flow: not approved: the reviewer reported findings; "
+                                          f"the reviewer's edits to {checks} are left uncommitted")
         self.git("restore", "--", checks)
         self.say("user", "Approve the checks again")
         self.review("checks")

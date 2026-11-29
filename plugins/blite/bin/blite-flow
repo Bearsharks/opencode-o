@@ -236,6 +236,8 @@ def settle(record, checkout):
         else:
             corrected = git(checkout, "rev-parse", "HEAD").decode().strip()
             outcome, approved = "approved", f"{corrected}:{candidate}"
+    if outcome != "approved" and git(checkout, "status", "--porcelain", "--", candidate):
+        reason += f"; the reviewer's edits to {candidate} are left uncommitted"
     record.update(outcome=outcome, reason=reason, approved=approved, answered=answered)
     path = records_dir() / f"{record['run']}.json"
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
