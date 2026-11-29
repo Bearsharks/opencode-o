@@ -89,10 +89,6 @@ answer = os.environ.get("FAKE_REVIEW_ANSWER", "fake answer")
 if edits := os.environ.get("FAKE_REVIEW_EDITS"):
     for path, content in json.loads(edits).items():
         Path(path).write_text(content, encoding="utf-8")
-        subprocess.run(["git", "add", "--", path], check=True)
-    subprocess.run(["git", "commit", "-qm", "review correction"], check=True)
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    answer = f"STATUS: done\\nEVIDENCE: nothing missed | {sha}"
 event("step_start", "step-start", messageID="msg_final")
 event("text", "text", text="🍀" * 6100 if mode == "long" else answer)
 if mode == "multipart":

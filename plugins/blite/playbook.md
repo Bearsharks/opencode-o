@@ -1,7 +1,7 @@
 # Feature playbook
 
 <!-- blite-flow policy
-{"work_root":".bstack","archive":"archive","lead_stages":6,"implement_from_stage":4,"plan_reviews":{"prd":{"file":"index.md","skill":"blite-feature"},"checks":{"file":"checks.md","skill":"blite-checks","requires":"prd"}}}
+{"work_root":".bstack","archive":"archive","lead_stages":6,"implement_from_stage":4,"plan_reviews":{"prd":{"file":"index.md","skill":"blite-feature","approved_from_stage":2},"checks":{"file":"checks.md","skill":"blite-checks","requires":"prd","approved_from_stage":4}}}
 -->
 
 Follow this playbook when the user asks to build a feature. For any other request, follow the user's instructions; nothing below applies.
@@ -21,7 +21,7 @@ Six steps take one feature from request to merge. A step is finished when its ar
 
 ## Reviewed handoffs
 
-Before starting or resuming step 2 or 3, read the latest PRD plan review's result with `bstack-agent-run result`. If it is not `nothing missed`, or the current PRD differs from the commit it names, settle the PRD review first. Steps 2 and 3 work from `index.md` at that commit, read with `git show`.
+Steps 2 and 3 work from `index.md` at the approved commit that `blite-flow stage 2` prints, read with `git show`. If `stage` refuses, settle the plan review it names first.
 
 Delegate implementation and rework from step 4 on, with `bstack-agent-run run --role impl …` or `bstack-agent-run ask …` from the feature checkout. If the launcher refuses, settle what it names, then delegate. No second sign-off is needed when the reviewer made the correction. Show the user the artifact at the commit its review named, not a reconstruction from chat or from a draft.
 

@@ -16,7 +16,7 @@ import shlex
 import sys
 
 SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
-NOISE = ("<system-reminder>", "<local-command-", "<command-name>", "<task-notification>")
+NOISE = ("<system-reminder>", "<local-command-", "<command-message>", "<command-name>", "<task-notification>")
 IDENTITY = ("BLITE_LEAD_SESSION", "BLITE_LEAD_TRANSCRIPT")
 SCOPE = ("stage", "work", "checkout")
 
@@ -104,11 +104,12 @@ def user_parts(entry, blocks):
             parts.append({"type": "attachment", "kind": block["type"]})
         if block.get("type") != "text" or not isinstance(text := block.get("text"), str):
             continue
-        if text.startswith("<command-name>") and re.match(
-                r"<command-name>/blite:blite-(?:mode|feature)</command-name>", text):
-            args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
-            if args and args[1]:
-                parts.append({"type": "text", "text": args[1]})
+        if text.lstrip().startswith(("<command-message>", "<command-name>")):
+            # Keep only the request typed after a blite command; other slash commands are not dialogue.
+            if re.search(r"<command-name>/blite:blite-(?:mode|feature)</command-name>", text):
+                args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
+                if args and args[1]:
+                    parts.append({"type": "text", "text": args[1]})
         elif text and not text.lstrip().startswith(NOISE):
             parts.append({"type": "text", "text": text})
     return parts

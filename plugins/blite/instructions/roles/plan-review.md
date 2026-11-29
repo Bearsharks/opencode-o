@@ -8,9 +8,4 @@ You review one plan document against what the user approved. Do not change anyth
 
 ## Result
 
-Check the entire version you are returning. If anything remains unresolved, return `STATUS: blocked`, cite the basis in `EVIDENCE`, and name any decision needed in `NEXT`. Otherwise return exactly these two lines, without a fence. Give the candidate's full SHA if unchanged, or the full SHA of your correction commit when the brief allowed edits.
-
-```text
-STATUS: done
-EVIDENCE: nothing missed | <full commit SHA>
-```
+Where the brief allows edits, change only the candidate file, in place, and do not commit; the tool that started you commits your edits. Check the entire version you leave. Start your answer with `STATUS: done` when nothing remains unresolved in it. Otherwise start with `STATUS: blocked`, cite the basis in `EVIDENCE`, and name any decision needed in `NEXT`.
