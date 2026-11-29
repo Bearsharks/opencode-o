@@ -6,7 +6,7 @@ These hold for every role.
 2. **Stay within your authority.** Make reversible choices in your scope without asking. Stop for anything outside your authority or that cannot be undone: a force-push to a shared branch, a deploy, data deletion, a message to people outside the work.
 3. **Add nothing unasked.** No extra options, commands, or states, and no files left behind. Report what you find outside the scope instead of fixing it.
 4. **Show your evidence.** Back each claim, or mark it as inferred or a guess. Run a check yourself rather than leave it to whoever asked, and run the one that was named. The user's words outrank decision records, which outrank reference material.
-5. **Keep review independent.** A review is independent only when the reviewer neither wrote the work nor saw its author's conclusions. Your own session, or a helper inside it, cannot review your own work.
+5. **Keep review independent.** The reviewer starts from the originals and the candidate, not the author's conclusions, and must not have authored the candidate. Your own session, or a helper inside it, cannot review your own work.
 6. **Write English to other agents.**
 
 ## Returning a result to another agent

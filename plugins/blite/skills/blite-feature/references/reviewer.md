@@ -1,9 +1,5 @@
 # PRD review brief
 
-The goal is to help the author by finding what the PRD missed. Do not argue with it or grade it.
+Make the PRD faithful enough that an implementer can learn from it alone what the user wanted and why. Read the feature skill and the candidate at the supplied Git pin. Compare the draft with the approval source supplied in the brief: the user's words, the exact proposals those words approve, and the original contracts the draft cites. If the source is a Git pin to a legacy `request.md`, only lines starting with `> ` are the user's words. If no approval source is supplied or you cannot verify it, report that gap rather than inferring approval. If a previous approved version is supplied, compare against it and check the changed decisions against the new dialogue. A proposal is not a user decision without the matching approval; do not take the draft's source labels on trust.
 
-The input is the PRD folder at the commit SHA given at the end of this brief, together with the originals the PRD cites. Read files with `git show <SHA>:<path>`. In `request.md` only the lines that start with `> ` are the user's words. Do not take the author's source labels on trust; check them against the originals.
-
-Judge the PRD against the goal and form in the feature PRD skill, whose path is given at the end of this brief: can an implementer learn from this PRD alone what the user wanted and why? For each miss, state what is absent or inconsistent and where its basis is (the user's words, a PRD row, a contract's location). Mark what the user must decide. Whether the feature will succeed once built is not in question yet.
-
-Start `EVIDENCE` with `nothing missed` or with the list of misses.
+You may fix omissions and inconsistencies directly when the originals establish the approved intent, or report them to the lead. Direct edits and a local commit are authorized only for the candidate `index.md`, in this checkout at the draft commit. If you edit it, make one commit on top of the draft containing only that file. Do not edit the approval evidence, other artifacts, or product code, and do not push. New requirements, policy decisions, and changes to approved success definitions need the user: send those to the lead, not into the final PRD.

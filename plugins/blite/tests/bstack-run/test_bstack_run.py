@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -20,6 +21,7 @@ FAKE_CLI = """\
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -82,8 +84,16 @@ if mode == "fail":
         print(f"stderr marker {i}", file=sys.stderr)
     print("tail " + "Y" * 100000 + " stderr final", file=sys.stderr)
     sys.exit(17)
+answer = os.environ.get("FAKE_REVIEW_ANSWER", "fake answer")
+if edits := os.environ.get("FAKE_REVIEW_EDITS"):
+    for path, content in json.loads(edits).items():
+        Path(path).write_text(content, encoding="utf-8")
+        subprocess.run(["git", "add", "--", path], check=True)
+    subprocess.run(["git", "commit", "-qm", "review correction"], check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    answer = f"STATUS: done\\nEVIDENCE: nothing missed | {sha}"
 event("step_start", "step-start", messageID="msg_final")
-event("text", "text", text="🍀" * 6100 if mode == "long" else "fake answer")
+event("text", "text", text="🍀" * 6100 if mode == "long" else answer)
 if mode == "multipart":
     event("text", "text", text="second part")
 event("step_finish", "step-finish", reason="stop")
@@ -184,8 +194,9 @@ class BstackRunTest(unittest.TestCase):
         self.cwd = self.base / "repo"
         self.cwd.mkdir()
         self.plugin = self.base / "plugin"
-        for name in ("bin", "config", "instructions"):
+        for name in ("bin", "config", "instructions", "skills"):
             shutil.copytree(SOURCE_PLUGIN / name, self.plugin / name)
+        shutil.copy2(SOURCE_PLUGIN / "playbook.md", self.plugin / "playbook.md")
         self.bstack = self.plugin / "bin" / "bstack-run"
         key = hashlib.sha256(os.fsencode(self.cwd)).hexdigest()[:12]
         self.root = self.plugin / "state" / "runs" / f"{self.cwd.name}-{key}"
@@ -910,6 +921,434 @@ class BstackRunTest(unittest.TestCase):
         child = self.run_id(proc, code=1)
         self.assertEqual(self.status(child)["status"], "failed")
         self.assertFalse(proc.input_record.exists())
+
+    def test_lead_hooks_record_only_feature_dialogue_with_forward_stages(self):
+        self.git("init", "-qb", "main")
+        session, other = str(uuid.uuid4()), str(uuid.uuid4())
+        transcript = self.base / "lead's transcript.jsonl"
+        transcript.touch()
+        env_file = self.base / "hook.env"
+
+        def hook(kind, sid=session, **env):
+            event = {"hook_event_name": kind, "session_id": sid, "transcript_path": str(transcript)}
+            proc = subprocess.run([str(self.bstack), "_lead-hook"], cwd=self.cwd,
+                                  env=dict(self.env, **env), input=json.dumps(event),
+                                  capture_output=True, text=True, timeout=5)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        parent = None
+
+        def row(kind, content=None, **metadata):
+            nonlocal parent
+            uid = uuid.uuid4().hex
+            entry = dict(type=kind, sessionId=session, uuid=uid, parentUuid=parent)
+            if content is not None:
+                entry["message"] = {"role": kind, "content": content}
+            entry.update(metadata)
+            with transcript.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            if not entry.get("isSidechain"):
+                parent = uid
+            return uid
+
+        def stage(*args):
+            tool_id = uuid.uuid4().hex
+            command = shlex.join([str(self.bstack), "stage", *args])
+            row("assistant", [{"type": "tool_use", "id": tool_id, "name": "Bash",
+                               "input": {"command": command}}])
+            proc = self.call("stage", *args)
+            row("user", [{"type": "tool_result", "tool_use_id": tool_id,
+                          "is_error": proc.returncode != 0}], toolUseResult={"stdout": proc.stdout})
+            return proc
+
+        log_dir = self.plugin / "state" / "lead"
+        log = log_dir / f"{session}.jsonl"
+
+        def contents():
+            return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+        hook("SessionStart", CLAUDE_ENV_FILE=str(env_file))
+        result = subprocess.run(["bash", "-c", '. "$1"; printf "%s\n%s" "$BSTACK_LEAD_SESSION" '
+                                 '"$BSTACK_LEAD_TRANSCRIPT"', "bash", str(env_file)],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), [session, str(transcript)])
+        self.env.update(BSTACK_LEAD_SESSION=session, BSTACK_LEAD_TRANSCRIPT=str(transcript))
+        row("user", "Not feature dialogue")
+        hook("Stop")
+        self.assertFalse(log.exists())
+        prompt = row("user", "  왁스 버터를 만들자.\n두 줄째.  ")
+        began = stage("1", "--work", ".bstack/wax")
+        self.assertEqual(began.returncode, 0, began.stderr)
+        proposal = row("assistant", [{"type": "thinking", "thinking": "internal"},
+                                     {"type": "text", "text": "첫 번째 제안"}])
+        question = row("assistant", [{"type": "tool_use", "id": "ask_1", "name": "AskUserQuestion",
+                                      "input": {"questions": [{"question": "어느 쪽?"}]}}])
+        answer = row("user", [{"type": "tool_result", "tool_use_id": "ask_1", "content": "노랑"}])
+        row("user", [{"type": "tool_result", "tool_use_id": "other_tool", "content": "private tool output"}])
+        row("assistant", "Sidechain text", isSidechain=True)
+        hook("Stop", other)
+        self.assertFalse((log_dir / f"{other}.jsonl").exists())
+        hook("Stop")
+        original = log.read_bytes()
+        hook("Stop")
+        self.assertEqual(log.read_bytes(), original)
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        prd = [record for record in contents() if record.get("role")]
+        self.assertEqual([value["id"] for value in prd], [prompt, proposal, question, answer])
+        self.assertEqual({value["turn"] for value in prd}, {prompt})
+        self.assertEqual({value["stage"] for value in prd}, {1})
+        self.assertEqual(prd[0]["parts"], [{"type": "text", "text": "  왁스 버터를 만들자.\n두 줄째.  "}])
+        self.assertEqual(prd[3]["parts"], [{"type": "answer", "answer": "노랑"}])
+        self.assertEqual(stage("3").returncode, 2)
+        self.assertEqual(stage("2").returncode, 0)
+        self.assertIn("do not go backward", stage("1", "--work", ".bstack/wax").stderr)
+        boundary = parent
+        row("system", subtype="compact_boundary", parentUuid=None, logicalParentUuid=boundary)
+        row("user", "A synthetic summary", isCompactSummary=True)
+        architecture = row("assistant", [{"type": "text", "text": "설계 제안"}])
+        hook("PreCompact")
+        self.assertEqual(stage("3").returncode, 0)
+        new_prompt = row("user", "검증은 화면으로 하자.")
+        check_proposal = row("assistant", [{"type": "text", "text": "화면으로 확인"}])
+        hook("Stop")
+        saved = contents()
+        self.assertEqual([record["id"] for record in saved if record.get("role")],
+                         [prompt, proposal, question, answer, architecture, new_prompt, check_proposal])
+        select = runpy.run_path(str(self.plugin / "bin" / "lead_dialogue.py"))["pending_dialogue"]
+        current = next(row for row in reversed(saved) if row.get("type") == "stage")
+        self.assertEqual([record["id"] for record in select(saved, current, [new_prompt])], [check_proposal])
+        self.assertEqual(select(saved, current, [new_prompt, check_proposal]), [])
+        self.assertEqual(stage("end").returncode, 0)
+        row("user", "After closing")
+        self.assertIn("already closed", stage("1", "--work", ".bstack/wax").stderr)
+        hook("Stop")
+        self.assertNotIn("After closing", log.read_text(encoding="utf-8"))
+
+    def test_document_review_pins_head_and_delivers_only_the_current_stage_delta(self):
+        prd, checks, request = self.review_repo()
+        # New feature reviews work without a committed copy of the conversation.
+        self.git("rm", "--", request)
+        self.git("commit", "-qm", "keep dialogue out of Git")
+        sha = self.git("rev-parse", "HEAD")
+        session = str(uuid.uuid4())
+        transcript = self.base / "synthetic-lead.jsonl"
+        log = self.plugin / "state" / "lead" / f"{session}.jsonl"
+        log.parent.mkdir(parents=True)
+        log.touch()
+        self.env.update(BSTACK_LEAD_SESSION=session, BSTACK_LEAD_TRANSCRIPT=str(transcript),
+                        FAKE_NEW_SESSION="reviewer-first",
+                        FAKE_REVIEW_ANSWER=f"STATUS: done\nEVIDENCE: nothing missed | {sha}")
+        self.config["roles"]["review"] = "test/review"
+        self.config["cli"] = str(self.fake)
+        self.write_config()
+        parent = None
+
+        def append(kind, uid, content, **extra):
+            nonlocal parent
+            record = dict(type=kind, uuid=uid, parentUuid=parent, sessionId=session,
+                          message={"role": kind, "content": content}, **extra)
+            with transcript.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+            parent = uid
+
+        def stage(number):
+            tool_id = f"stage-{number}"
+            command = shlex.join([str(self.bstack), "stage", str(number)] +
+                                 (["--work", ".bstack/feature"] if number == 1 else []))
+            append("assistant", tool_id, [{"type": "tool_use", "name": "Bash", "id": tool_id,
+                                           "input": {"command": command}}])
+            result = {"stage": number, "repo": str(self.cwd), "work": ".bstack/feature"}
+            append("user", f"{tool_id}-result", [{"type": "tool_result", "tool_use_id": tool_id}],
+                   toolUseResult={"stdout": "bstack-stage " + json.dumps(result)})
+
+        def send(kind=None, *, reviewer=None, mode=None, flags=()):
+            route = ("ask", reviewer) if reviewer else ("run", "--role", "review", "--document", kind)
+            return self.call(*route, *flags, mode=mode)
+
+        def rejected(proc, reason):
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn(reason, proc.stderr)
+            self.assertFalse(proc.input_record.exists())
+
+        def received(proc):
+            brief = json.loads(proc.input_record.read_bytes())["brief"]
+            if "```jsonl\n" not in brief:
+                return {}
+            source = brief.split("```jsonl\n", 1)[1].split("\n```", 1)[0]
+            return {row["id"]: row for row in map(json.loads, source.splitlines())}
+
+        append("user", "u-prd", "제품 요구사항")
+        stage(1)
+        append("assistant", "a-prd", "Stage 1 proposal")
+        append("user", "approved-prd", "동의합니다.")
+        rejected(send("prd", flags=("--model", "test/not-the-configured-reviewer")), "no overrides")
+        rejected(send("checks"), "no saved review run")
+        (self.cwd / prd).write_text("Uncommitted PRD draft\n", encoding="utf-8")
+        rejected(send("prd"), "commit the draft")
+        self.git("add", "--", prd)
+        self.git("restore", "--source=HEAD", "--worktree", "--", prd)
+        rejected(send("prd"), "commit the draft")
+        self.git("restore", "--staged", "--", prd)
+        first = send("prd")  # No Stop hook has run after the approval.
+        original = self.run_id(first)
+        rows = received(first)
+        self.assertEqual(list(rows), ["u-prd", "a-prd", "approved-prd"])
+        self.assertEqual(rows["approved-prd"]["parts"], [{"type": "text", "text": "동의합니다."}])
+        self.assertNotIn("repo", rows["approved-prd"])
+        self.assertEqual(self.status(original)["lead_delivery"]["message_ids"], list(rows))
+        self.assertIn(f"Candidate: {sha}:{prd}\n", json.loads(first.input_record.read_bytes())["brief"])
+        rejected(self.call("ask", original, "--message", "different review mode"), "plain ask ID")
+        zero = send(reviewer=original)
+        self.run_id(zero)
+        self.assertEqual(received(zero), {})
+        append("user", "followup", "새 변경을 승인합니다.")
+        failed = send(reviewer=original, mode="fail")
+        failed_run = re.search(r"^id=(\S+)", failed.stdout, re.M)[1]
+        self.assertEqual(self.status(failed_run)["status"], "failed")
+        retry = send(reviewer=original)
+        self.run_id(retry)
+        self.assertEqual(list(received(retry)), ["followup"])
+        # Asking the root ID again still sees delivery from newer sibling runs.
+        sibling = send(reviewer=original)
+        self.run_id(sibling)
+        self.assertEqual(received(sibling), {})
+        append("user", "background-input", "백그라운드 검수 근거")
+        running = self.run_id(send(reviewer=original, mode="gate", flags=("--bg",)))
+        rejected(send(reviewer=original), "running turn")
+        self.gate.touch()
+        done = self.call("wait", running, "--timeout", "4")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(received(send(reviewer=original)), {})
+        self.env["FAKE_NEW_SESSION"] = "reviewer-replacement"
+        replacement = send("prd")
+        self.run_id(replacement)
+        self.assertEqual(list(received(replacement)), ["u-prd", "a-prd", "approved-prd", "followup", "background-input"])
+        stage(2)
+        append("assistant", "a-design", "Architecture only")
+        stage(3)
+        append("assistant", "a-checks", "검증 제안")
+        append("user", "approved-checks", "검증 제안 승인")
+        wrong_review = self.call("ask", original, "--document", "checks")
+        self.assertEqual(wrong_review.returncode, 2)
+        self.assertFalse(wrong_review.input_record.exists())
+        self.env["FAKE_NEW_SESSION"] = "reviewer-checks"
+        verification = send("checks")
+        checks_review = self.run_id(verification)
+        self.assertEqual(list(received(verification)), ["a-checks", "approved-checks"])
+        self.assertIn(f"Approved requirements: {sha}:{prd}",
+                      json.loads(verification.input_record.read_bytes())["brief"])
+        (self.cwd / prd).write_text("Revised requirements\n", encoding="utf-8")
+        self.git("add", "--", prd)
+        self.git("commit", "-qm", "approved revised requirements")
+        newer = self.git("rev-parse", "HEAD")
+        rejected(send(reviewer=checks_review), "differs from the reviewed version")
+        self.env["FAKE_REVIEW_ANSWER"] = f"STATUS: done\nEVIDENCE: nothing missed | {newer}"
+        # Reviewing an earlier document repins HEAD without moving the dialogue stage backward.
+        late_prd = send(reviewer=original, flags=("--previous", f"{sha}:{prd}"))
+        amendment = self.run_id(late_prd)
+        self.assertEqual(list(received(late_prd)), ["a-checks", "approved-checks"])
+        self.assertIn(f"Candidate: {newer}:{prd}\n", json.loads(late_prd.input_record.read_bytes())["brief"])
+        plain = send(reviewer=amendment)
+        self.run_id(plain)
+        self.assertIn(f"Previous approved version: {sha}:{prd}",
+                      json.loads(plain.input_record.read_bytes())["brief"])
+        rejected(self.call("run", "--role", "impl", "--message", "implement"),
+                 "review the verification document against the current approved requirements")
+        refreshed = send(reviewer=checks_review)
+        self.run_id(refreshed)
+        self.assertIn(f"Approved requirements: {newer}:{prd}",
+                      json.loads(refreshed.input_record.read_bytes())["brief"])
+        self.assertEqual(received(refreshed), {})
+        impl = self.call("run", "--role", "impl", "--message", "implement")
+        self.run_id(impl)
+        implementation_brief = json.loads(impl.input_record.read_bytes())["brief"]
+        self.assertIn(f"`{newer}:{checks}`", implementation_brief)
+        self.assertNotIn("```jsonl", implementation_brief)
+        manual = self.call("run", "--role", "review", "--message", "Manual review, no lead evidence.")
+        manual_id = self.run_id(manual)
+        self.assertEqual(received(manual), {})
+        rejected(self.call("ask", manual_id), "supply --brief or --message")
+
+    def review_repo(self):
+        folder = self.cwd / ".bstack" / "feature"
+        folder.mkdir(parents=True)
+        files = [folder / name for name in ("index.md", "checks.md", "request.md")]
+        for file in files:
+            file.write_text(f"Draft {file.name}\n", encoding="utf-8")
+        self.git("init", "-qb", "main")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.org")
+        self.git("commit", "-qm", "base", "--allow-empty")
+        self.git("switch", "-qc", "feature")
+        self.git("add", ".bstack")
+        self.git("commit", "-qm", "approved drafts")
+        return tuple(file.relative_to(self.cwd).as_posix() for file in files)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.cwd, text=True).strip()
+
+    def review(self, path, *, corrections=None, parent=None, verdict=None, role="review", mode=None):
+        draft = self.git("rev-parse", "HEAD")
+        opts = ("ask", parent) if parent else ("run", "--role", role)
+        self.env["FAKE_NEW_SESSION"] = uuid.uuid4().hex
+        self.env["FAKE_REVIEW_ANSWER"] = verdict or f"STATUS: done\nEVIDENCE: nothing missed | {draft}"
+        if corrections:
+            self.env["FAKE_REVIEW_EDITS"] = json.dumps(corrections)
+        try:
+            return self.run_id(self.call(*opts, "--brief", "-", stdin=f"Review brief\nCandidate: {draft}:{path}\n",
+                                         mode=mode))
+        finally:
+            self.env.pop("FAKE_REVIEW_ANSWER")
+            self.env.pop("FAKE_REVIEW_EDITS", None)
+
+    def launch_impl(self, *, parent=None, error=None, role="impl", flags=(), message="implement"):
+        opts = ("ask", parent) if parent else ("run", "--role", role)
+        existing = set(self.root.glob("*/meta.json"))
+        outcome = self.call(*opts, "--message", message, *flags)
+        if error is None:
+            return self.run_id(outcome)
+        self.assertEqual(outcome.returncode, 2, outcome.stdout + outcome.stderr)
+        self.assertEqual(outcome.stdout, "")
+        self.assertIn(error, outcome.stderr)
+        self.assertEqual(set(self.root.glob("*/meta.json")), existing)
+        self.assertFalse(outcome.input_record.exists())
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_direct_worker_launch_uses_both_reviewers_corrections(self):
+        prd, checks, _ = self.review_repo()
+        pins = []
+        for path, accepted in ((prd, "The character descends on both screens.\n"),
+                               (checks, "Verify descent on both screens.\n")):
+            draft = self.git("rev-parse", "HEAD")
+            run = self.review(path, corrections={path: accepted})
+            final = self.git("rev-parse", "HEAD")
+            self.assertNotEqual(final, draft)
+            pins.append(f"{final}:{path}")
+            self.assertEqual(self.git("show", pins[-1]), accepted.rstrip())
+            self.assertIsNone(self.status(run)["parent_id"])
+
+        initial = self.launch_impl()
+        self.assertEqual(self.status(initial)["work_scope"], "feature")
+        for pin in pins:
+            self.assertIn(pin, self.worker_input(initial)["brief"])
+        self.launch_impl(flags=("--worktree",), error="without --worktree")
+        (self.cwd / "product.txt").write_text("code only\n", encoding="utf-8")
+        self.git("add", "product.txt")
+        self.git("commit", "-qm", "unrelated implementation")
+        child = self.launch_impl(parent=initial)
+        self.assertEqual(self.status(child)["session_id"], self.status(initial)["session_id"])
+
+        (self.cwd / ".bstack/archive").mkdir()
+        self.git("mv", ".bstack/feature", ".bstack/archive/feature")
+        self.git("commit", "-qm", "archive the work folder")
+        shipping = self.launch_impl()
+        for pin in pins:
+            self.assertIn(pin, self.worker_input(shipping)["brief"])
+        self.launch_impl(parent=initial)
+        archived_checks = self.cwd / checks.replace("/feature/", "/archive/feature/")
+        archived_checks.write_text("different after archival\n", encoding="utf-8")
+        self.launch_impl(error="checks.md differs from the reviewed version")
+        self.launch_impl(parent=initial, error="checks.md differs from the reviewed version")
+        self.git("rm", "-rf", ".bstack/archive/feature")
+        self.launch_impl(error="expected one current work folder for feature")
+        self.launch_impl(parent=initial, error="expected one current work folder for feature")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_direct_run_and_ask_reject_worktree_index_and_head_drift(self):
+        prd, checks, _ = self.review_repo()
+        self.review(prd)
+        self.review(checks)
+        parent = self.launch_impl()
+        file = self.cwd / checks
+        original = file.read_bytes()
+        file.write_bytes(b"different threshold\n")
+        self.launch_impl(flags=("--bg",), error="checks.md differs from the reviewed version")
+        self.launch_impl(parent=parent, flags=("--compact",), error="checks.md differs from the reviewed version")
+        self.git("add", checks)
+        file.write_bytes(original)
+        self.launch_impl(error="checks.md differs from the reviewed version")
+        self.git("commit", "-qm", "changed threshold")
+        self.git("add", checks)
+        self.launch_impl(error="checks.md differs from the reviewed version")
+        self.git("commit", "-qm", "restore approved document")
+        self.launch_impl(parent=parent)
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_direct_launch_requires_latest_clean_review_for_each_document(self):
+        prd, checks, _ = self.review_repo()
+        head = self.git("rev-parse", "HEAD")
+        self.launch_impl(error=f"{prd}: no saved review run")
+        self.launch_impl(role="hard", message="NO-PREAMBLE\nimplement", error=f"{prd}: no saved review run")
+        self.review(prd, role="explore")
+        self.launch_impl(error=f"{prd}: no saved review run")
+        self.review(prd, verdict="STATUS: done\nEVIDENCE: nothing missed")
+        self.launch_impl(error="does not declare nothing missed at a full commit SHA")
+        self.review(prd)
+        self.launch_impl(error=f"{checks}: no saved review run")
+        self.review(checks, verdict=f"STATUS: done\nEVIDENCE: nothing missed | {'a'*40}")
+        self.launch_impl(error="not a full commit SHA in this repository")
+        self.run_id(self.call("run", "--role", "review", "--message", f"Candidate: {head}:{checks}",
+                              mode="fail"), code=17)
+        self.launch_impl(error="not a completed review run")
+
+        initial = self.review(checks)
+        self.launch_impl()
+        self.review(checks, parent=initial,
+                    verdict="STATUS: blocked\nEVIDENCE: threshold not approved\nNEXT: ask the user")
+        self.launch_impl(error="does not declare nothing missed")
+        revised = self.review(checks, parent=initial)
+        self.assertEqual(self.status(initial)["session_id"], self.status(revised)["session_id"])
+        self.launch_impl()
+        self.run_id(self.call("ask", revised, "--message", "a later turn without a candidate pin"))
+        self.launch_impl(error="a newer turn exists in this review session")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_direct_launch_rejects_review_commits_outside_the_candidate_scope(self):
+        prd, checks, request = self.review_repo()
+        self.review(prd, corrections={prd: "fixed\n", request: "forbidden\n"})
+        self.launch_impl(error="changing only the candidate file")
+        self.review(prd)
+        self.review(checks, corrections={checks: "fixed\n", "product.txt": "forbidden\n"})
+        self.launch_impl(error="changing only the candidate file")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_guard_detects_new_requests_and_ignores_historical_archive(self):
+        prd, _, _ = self.review_repo()
+        (self.cwd / ".bstack/archive").mkdir()
+        self.git("mv", ".bstack/feature", ".bstack/archive/feature")
+        self.git("commit", "-qm", "archive work created on the feature branch")
+        self.launch_impl(error=".bstack/archive/feature/index.md: no saved review run")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--ff-only", "feature")
+        historical = self.launch_impl()
+        self.assertNotIn("work_scope", self.status(historical))
+        new = prd.replace("/feature/", "/new-feature/")
+        draft = self.cwd / new
+        draft.parent.mkdir()
+        draft.with_name("request.md").write_text("> Start a new request\n", encoding="utf-8")
+        self.launch_impl(parent=historical, error=f"{new}: no saved review run")
+        self.launch_impl(error=f"{new}: no saved review run")
+
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_guard_resolves_scope_from_checkout_and_preserves_it_on_ask(self):
+        prd, checks, _ = self.review_repo()
+        self.review(prd)
+        self.review(checks)
+        repo = self.cwd
+        other = self.cwd / ".bstack/other"
+        other.mkdir()
+        (other / "request.md").write_text("> Unrelated feature\n", encoding="utf-8")
+        self.launch_impl(error="multiple work folders are in scope")
+        self.cwd = repo / ".bstack/feature"
+        impl = self.launch_impl()
+        self.cwd = other
+        self.launch_impl(error=".bstack/other/index.md: no saved review run")
+        self.launch_impl(parent=impl)
+        self.cwd = repo
+        linked = self.base / "other-checkout"
+        self.git("worktree", "add", "-q", "--detach", str(linked), "main")
+        self.cwd = linked
+        self.launch_impl(parent=impl, error="original checkout")
 
     @unittest.skipUnless(shutil.which("git"), "git not installed")
     def test_two_reviewers_resume_in_single_repinned_checkout(self):

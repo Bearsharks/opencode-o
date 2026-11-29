@@ -5,6 +5,7 @@ import argparse
 from collections import deque
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
+from functools import partial
 import fcntl
 import hashlib
 import io
@@ -22,6 +23,8 @@ from threading import Thread
 import time
 import uuid
 
+import lead_dialogue
+
 
 SCRIPT = Path(__file__).resolve()
 PLUGIN_ROOT = SCRIPT.parent.parent
@@ -30,6 +33,7 @@ ROLES = ("impl", "hard", "explore", "review")
 CLAUDE_ALIASES = {"haiku", "sonnet", "opus"}
 RUN_ID = re.compile(r"\d{8}-\d{6}-(?:" + "|".join(ROLES) + r")-[0-9a-f]{4}")
 RESULT_LIMIT = 6000
+FULL_OID = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
 
 
 class UsageError(Exception):
@@ -51,11 +55,15 @@ def git_output(*args):
     return git.stdout if git.returncode == 0 else None
 
 
+def checkout_root(cwd):
+    top = git_output("-C", str(cwd), "rev-parse", "--show-toplevel")
+    return Path(os.fsdecode(top.removesuffix(b"\n"))).resolve() if top else None
+
+
 def repository_root():
-    top = git_output("rev-parse", "--show-toplevel")
-    if not top:
+    checkout = checkout_root(Path.cwd())
+    if not checkout:
         return Path.cwd()
-    checkout = Path(os.fsdecode(top.removesuffix(b"\n"))).resolve()
     common = git_output("rev-parse", "--git-common-dir")
     if common:
         git_dir = Path(os.fsdecode(common.removesuffix(b"\n"))).resolve()
@@ -350,7 +358,7 @@ def resolve_allowed_tools(config, plugin_root):
     return resolved
 
 
-def prepare(root, args, resources):
+def prepare(root, args, resources, document_review=False):
     config = read_config()
     parent = None
     if args.command == "ask":
@@ -363,11 +371,19 @@ def prepare(root, args, resources):
         role = args.role
         model = args.model if args.model is not None else config["roles"][role]
         title = args.title if args.title is not None else f"bstack {role}"
+    if parent and bool(parent.get("lead_delivery")) != document_review:
+        raise UsageError("use plain ask ID for document reviews, or supply --brief or --message for other runs")
+    if document_review and (role != "review" or getattr(args, "model", None) is not None or
+                            getattr(args, "plugin_dir", None) is not None or args.fast or
+                            getattr(args, "compact", False) or getattr(args, "worktree", None) is not None or
+                            model != config["roles"]["review"]):
+        raise UsageError("document review requires the configured reviewer in the feature checkout; no overrides")
     check_model(model, config)
     base_model = parent.get("base_model", model) if parent else model
     fast = parent.get("fast", False) if parent else False
     # ask inherits the parent selection unless explicitly opted in.
-    requested_fast = args.fast or (parent is None and os.environ.get("BSTACK_FAST") == "1")
+    requested_fast = not document_review and (args.fast or (
+        parent is None and os.environ.get("BSTACK_FAST") == "1"))
     if requested_fast and not fast:
         model, fast = select_fast(model, config)
     claude = is_claude(model)
@@ -403,7 +419,24 @@ def prepare(root, args, resources):
     compact = getattr(args, "compact", False)
     if compact and claude:
         raise UsageError("--compact is not supported for Claude Code workers")
-    brief = get_brief(args).encode("utf-8")
+    cwd = Path(parent["cwd"]) if parent and (claude or codex or document_review) else Path.cwd()
+    delivery = None
+    cli = ("claude" if claude else "codex" if codex else config["cli"])
+    if document_review:
+        if parent and parent["cli"] != cli:
+            raise UsageError("the configured review launcher changed; start a new reviewer session")
+        brief, delivery = document_review_brief(root, cwd, args, parent)
+    else:
+        if args.previous:
+            raise UsageError("--previous is for document reviews only")
+        brief = get_brief(args)
+    work, pins = handoff_inputs(root, role, cwd, parent, getattr(args, "worktree", None))
+    if pins:
+        brief += ("\n\n## Reviewed inputs in the launch checkout\n\n"
+                  "Use these Git pins instead of drafts for this checkout. "
+                  "If the brief pins a separate target, use that target's own inputs.\n")
+        brief += "".join(f"- `{path}`: `{pin}`\n" for path, pin in pins.items())
+    brief = brief.encode("utf-8")
     opted_out, _ = prompt_body(brief)
     common_preamble = None if opted_out else preamble_path(config, "common")
     role_preamble = None if opted_out else preamble_path(config, role)
@@ -426,7 +459,7 @@ def prepare(root, args, resources):
         "model": model,
         "base_model": base_model,
         "fast": fast,
-        "cli": os.environ.get("BSTACK_CLI", config["cli"]),
+        "cli": cli if delivery is not None else os.environ.get("BSTACK_CLI", config["cli"]),
         "title": title,
         "status": "running",
         "launcher_lock": True,
@@ -439,15 +472,18 @@ def prepare(root, args, resources):
         "preamble_common": common_preamble,
         "started_at": started.isoformat(),
         "ended_at": None,
-        "cwd": str(Path.cwd()),
+        "cwd": str(cwd),
     }
+    if work:
+        meta["work_scope"] = work
+    if delivery is not None:
+        meta["lead_delivery"] = delivery
     if claude:
         meta.update(
-            cli=os.environ.get("BSTACK_CLAUDE_CLI", "claude"),
+            cli=cli if delivery is not None else os.environ.get("BSTACK_CLAUDE_CLI", "claude"),
             permission_mode=permission_mode,
             plugin_dir=plugin_dir,
             allowed_tools=allowed_tools,
-            cwd=parent["cwd"] if parent else meta["cwd"],
             result=None,
             is_error=None,
             total_cost_usd=None,
@@ -455,9 +491,8 @@ def prepare(root, args, resources):
         )
     elif codex:
         meta.update(
-            cli=os.environ.get("BSTACK_CODEX_CLI", "codex"),
+            cli=cli if delivery is not None else os.environ.get("BSTACK_CODEX_CLI", "codex"),
             codex_config=codex_config,
-            cwd=parent["cwd"] if parent else meta["cwd"],
             transcript_path=None,
         )
     else:
@@ -619,6 +654,7 @@ def finish(directory, meta, exit_code, diagnostics, *, answer="", claude_result=
         else:
             latest["export_cmd"] = export_command(latest)
         if latest["status"] != "interrupted":
+            received_answer = bool((claude_result.get("result") if claude_result is not None else answer) or "")
             if claude_result is not None:
                 latest.update(claude_result)
                 details = "\n".join(
@@ -631,6 +667,9 @@ def finish(directory, meta, exit_code, diagnostics, *, answer="", claude_result=
             else:
                 latest.update(status="done" if exit_code == 0 else "failed",
                               exit_code=exit_code, ended_at=now().isoformat())
+                if (exit_code == 0 and received_answer and latest["session_id"] and
+                        "lead_delivery" in latest):
+                    latest["lead_delivery"]["confirmed"] = True
         (directory / "result.md").write_bytes(answer.encode("utf-8"))
         if latest["status"] != "done":
             diagnostics.save(directory, latest["status"], latest["exit_code"])
@@ -938,7 +977,8 @@ def perform(directory, meta, worktree):
     except (OSError, ValueError) as exc:
         diagnostics.error(exc)
         return finish(directory, meta, 1, diagnostics)
-    env = dict(os.environ)
+    env = {key: value for key, value in os.environ.items() if key not in lead_dialogue.IDENTITY}
+    env["BSTACK_WORKER"] = "1"
     backend = (perform_claude if is_claude(meta["model"]) else
                perform_codex if is_codex(meta["model"]) else perform_opencode)
     return backend(directory, meta, worktree, brief, preamble, env, diagnostics)
@@ -995,6 +1035,327 @@ def show_result(directory, meta):
         if last and last != "\n":
             sys.stdout.write("\n")
     return 0
+
+
+def handoff_policy():
+    text = (PLUGIN_ROOT / "playbook.md").read_text(encoding="utf-8")
+    policy = re.search(r"^<!-- bstack-run handoff policy\n(.+)\n-->$", text, re.M)
+    if not policy:
+        raise UsageError("missing worker launch policy in playbook.md")
+    return json.loads(policy[1])
+
+
+def dialogue_work(path, policy):
+    """Identify the same feature before and after its work folder is archived."""
+    parts = Path(path).parts
+    root = Path(policy["work_root"]).parts
+    if parts[:len(root)] != root:
+        raise UsageError("expected a repository-relative feature work folder")
+    parts = parts[len(root):]
+    if len(parts) == 2 and parts[0] == policy["archive"]:
+        parts = parts[1:]
+    if (len(parts) != 1 or parts[0] == policy["archive"] or
+            not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", parts[0])):
+        raise UsageError("expected a feature work folder with a lowercase kebab-case name")
+    return (Path(*root) / parts[0]).as_posix()
+
+
+def mark_stage(args, repo):
+    session, transcript = lead_dialogue.environment()
+    policy = handoff_policy()
+    stage = args.stage
+    if stage != "end":
+        if not re.fullmatch(r"[1-9][0-9]*", stage) or not 1 <= int(stage) <= policy["lead_stages"]:
+            raise UsageError("unknown lead stage")
+        stage = int(stage)
+    if (stage == 1) != bool(args.work):
+        raise UsageError("stage 1 requires --work; other stages retain that feature")
+    work = dialogue_work(args.work, policy) if args.work else None
+    if not checkout_root(Path.cwd()):
+        raise UsageError("mark the stage from the feature repository")
+    rows, active = lead_dialogue.sync(PLUGIN_ROOT, session, transcript, start=(stage == 1))
+    if active:
+        if active["repo"] != str(repo) or (work and work != active["work"]):
+            raise UsageError("finish the current feature's recording before starting another")
+        work = active["work"]
+        if stage == active["stage"]:
+            return 0
+        if stage != "end" and stage != active["stage"] + 1:
+            raise UsageError("lead stages advance one step at a time and do not go backward")
+    elif stage != 1:
+        raise UsageError("no active feature; start with stage 1 --work")
+    elif any(row.get("type") == "stage" and row["repo"] == str(repo) and row["work"] == work
+             for row in rows):
+        raise UsageError("this feature's stage recording is already closed")
+    print(lead_dialogue.RECEIPT + lead_dialogue.json_line(
+        {"stage": stage, "repo": str(repo), "work": work}))
+    return 0
+
+
+def document_pin(cwd, value, policy):
+    if not (pin := re.fullmatch(rf"({FULL_OID}):([^\r\n]+)", value)):
+        raise UsageError("expected a full commit SHA and repository-relative file path")
+    oid, path = pin.groups()
+    if (Path(path).as_posix() != path or
+            git_output("-C", str(cwd), "cat-file", "-t", oid) != b"commit\n" or
+            git_output("-C", str(cwd), "cat-file", "-t", value) != b"blob\n"):
+        raise UsageError("document pin does not identify a file in a local commit")
+    return oid, Path(path), dialogue_work(Path(path).parent, policy)
+
+
+def document_review_brief(root, cwd, args, parent):
+    """Pin the active feature's document and assemble its reviewer instructions and evidence."""
+    checkout = checkout_root(cwd)
+    if not checkout or checkout_root(Path.cwd()) != checkout:
+        raise UsageError("start or continue the document review from the feature checkout")
+    session, transcript = lead_dialogue.environment()
+    rows, active = lead_dialogue.sync(PLUGIN_ROOT, session, transcript)
+    if not active or active["repo"] != str(repository_root()):
+        raise UsageError("no active feature for this lead session in the repository")
+
+    policy = handoff_policy()
+    prior = parent["lead_delivery"] if parent else {}
+    reviews = policy["document_reviews"]
+    if parent:
+        filename = Path(prior["document"]).name
+        spec = next((entry for entry in reviews.values() if entry["file"] == filename), None)
+    else:
+        spec = reviews.get(args.document)
+    if not spec:
+        raise UsageError("unknown document review; use prd or checks")
+    document = f"{active['work']}/{spec['file']}"
+    if parent and prior["document"] != document:
+        raise UsageError("this reviewer session belongs to a different feature")
+    scope = scoped_work_folder(checkout, cwd, policy, Path(active["work"]).name)
+    if not scope:
+        raise UsageError("no active feature work folder in the checkout")
+    _, folder, aliases = scope
+    candidate = (folder / spec["file"]).as_posix()
+    git = partial(git_output, "-C", str(checkout))
+    head = git("rev-parse", "--verify", "HEAD")
+    if not head:
+        raise UsageError("commit the draft before document review")
+    pin = f"{head.decode().strip()}:{candidate}"
+    if not matches_checkout(checkout, candidate, git("cat-file", "blob", pin)):
+        raise UsageError(f"{candidate}: commit the draft and remove staged or unstaged changes before document review")
+
+    previous = args.previous or prior.get("previous")
+    if previous:
+        _, previous_path, previous_work = document_pin(checkout, previous, policy)
+        if (previous_work, previous_path.name) != (active["work"], spec["file"]):
+            raise UsageError("--previous must pin the same document of this feature")
+    skill = PLUGIN_ROOT / "skills" / spec["skill"]
+    brief = (skill / "references" / "reviewer.md").read_text(encoding="utf-8").rstrip()
+    brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {pin}\n"
+    evidence, ids = document_review_dialogue(root, document, parent, session, rows, active)
+    delivery = {"session": session, "document": document, "stage": active["stage"],
+                "pin": pin, "message_ids": ids}
+    if requirement := spec.get("requires"):
+        approval = latest_review_pin(checkout, review_records(root), folder, aliases, reviews[requirement]["file"])
+        brief += f"Approved requirements: {approval}\n"
+        delivery["requirements"] = approval
+    if previous:
+        brief += f"Previous approved version: {previous}\n"
+        delivery["previous"] = previous
+    return brief + evidence, delivery
+
+
+def document_review_dialogue(root, document, parent, session, rows, active):
+    """Attach only current-stage evidence not confirmed by this reviewer session."""
+    current = lead_dialogue.pending_dialogue(rows, active, ())
+    if not current:
+        raise UsageError("no approval dialogue in the active lead stage")
+    seen = set()
+    if parent:
+        for path in root.glob("*-review-*"):
+            if not RUN_ID.fullmatch(path.name) or not (path / "meta.json").is_file():
+                continue
+            run = observed_meta(path)
+            if (run.get("session_id"), run["model"], run["cli"]) != (
+                    parent["session_id"], parent["model"], parent["cli"]):
+                continue
+            if run["status"] == "running":
+                raise UsageError("wait for this reviewer session's running turn before asking again")
+            delivery = run.get("lead_delivery", {})
+            if (delivery.get("confirmed") and delivery.get("session") == session and
+                    delivery.get("document") == document):
+                seen.update(delivery["message_ids"])
+    pending = [row for row in current if row["id"] not in seen]
+    if not pending:
+        return "\nApproval source: lead dialogue previously supplied in this reviewer session.\n", []
+    evidence = ("\nApproval source: new lead dialogue; keep earlier approval evidence in this session. "
+                "Cite the relevant message IDs; do not read the lead's private logs.\n\n```jsonl\n")
+    visible = ("id", "turn", "stage", "role", "parts")
+    evidence += "".join(lead_dialogue.json_line({key: row[key] for key in visible}) + "\n"
+                        for row in pending) + "```\n"
+    return evidence, [row["id"] for row in pending]
+
+
+def scoped_work_folder(checkout, cwd, policy, bound):
+    git = partial(git_output, "-C", str(checkout))
+    work_root = Path(policy["work_root"])
+    archive = work_root / policy["archive"]
+    markers = {policy["request"], *(spec["file"] for spec in policy["document_reviews"].values())}
+
+    def folders(paths):
+        return {path.parent for name in paths.split(b"\0") if name
+                for path in (Path(os.fsdecode(name)),) if path.name in markers}
+
+    indexed = git("ls-files", "-z", "--", str(work_root))
+    if indexed is None:
+        raise UsageError("cannot read the Git index for the worker launch")
+    committed = git("ls-tree", "-r", "--name-only", "-z", "HEAD", "--", str(work_root)) or b""
+    tracked = folders(indexed) | folders(committed)
+    working = {file.parent.relative_to(checkout) for name in markers
+               for file in (checkout / work_root).glob(f"*/{name}")}
+    active = {path for path in working | tracked if path.parent == work_root and path != archive}
+    names = {path.name for path in active}
+    if bound:
+        names = {bound}
+    elif any(path.parent == archive for path in tracked):
+        # Ignore archive entries already on the default branch, but guard work
+        # archived on this branch before a fresh implementation or Shipping run.
+        default = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD") or b""
+        local = default.decode().strip().removeprefix("refs/remotes/origin/")
+        refs = [f"refs/heads/{local}"] if local else []
+        refs += ["refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master", "refs/heads/trunk"]
+        for ref in refs:
+            base = git("merge-base", "HEAD", ref)
+            if not base:
+                continue
+            for target in ((), ("HEAD",), ("--cached",)):
+                changed = git("diff", "--name-only", "--no-renames", "-z", *target,
+                              base.decode().strip(), "--", str(archive))
+                if changed is None:
+                    raise UsageError("cannot read archived work changes for the worker launch")
+                names.update(path.name for path in folders(changed) if path.parent == archive)
+            break
+    if not names:
+        return None
+    if len(names) > 1:
+        names = {name for name in names if any(cwd.is_relative_to(checkout / directory / name)
+                                              for directory in (work_root, archive))}
+        if len(names) != 1:
+            raise UsageError("multiple work folders are in scope; launch from inside the intended work folder")
+    name = next(iter(names))
+    possible = [directory / name for directory in (work_root, archive)]
+    present = [path for path in possible if (checkout / path).is_dir()]
+    if len(present) != 1:
+        raise UsageError(f"expected one current work folder for {name}")
+    return name, present[0], possible
+
+
+def review_candidate(directory):
+    brief = (directory / "brief.md").read_text(encoding="utf-8")
+    candidates = re.findall(rf"^Candidate: ({FULL_OID}):([^\r\n]+)$", brief, re.M)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def review_records(root):
+    records = []
+    for path in root.glob("*-review-*"):
+        if RUN_ID.fullmatch(path.name) and (path / "meta.json").is_file():
+            meta = read_meta(path)
+            pin = meta.get("lead_delivery", {}).get("pin")
+            candidate = tuple(pin.split(":", 1)) if pin else review_candidate(path)
+            records.append((path, meta, candidate))
+    return records
+
+
+def matches_checkout(checkout, relative, blob):
+    file = checkout / relative
+    return (blob is not None and file.resolve() == file and file.is_file() and
+            file.read_bytes() == blob and
+            git_output("-C", str(checkout), "cat-file", "blob", f":0:{relative}") == blob)
+
+
+def resolve_review_pin(checkout, directory, meta, candidate, current):
+    """Resolve a single-file verdict from its run, not from a caller's SHA."""
+    if (meta["role"] != "review" or meta["status"] != "done" or
+            meta["exit_code"] != 0 or not meta["session_id"]):
+        raise UsageError(f"not a completed review run: {directory.name}")
+    draft, reviewed = candidate
+    with open_result(directory, meta) as result:
+        verdict = re.fullmatch(rf"STATUS: done\nEVIDENCE: nothing missed \| ({FULL_OID})",
+                               result.read().rstrip("\r\n"))
+    if not verdict:
+        raise UsageError("review result does not declare nothing missed at a full commit SHA")
+    final = verdict[1]
+    git = partial(git_output, "-C", str(checkout))
+    for sha in {draft, final}:
+        if git("rev-parse", "--verify", f"{sha}^{{commit}}") != sha.encode() + b"\n":
+            raise UsageError(f"not a full commit SHA in this repository: {sha}")
+    draft_blob = git("cat-file", "blob", f"{draft}:{reviewed}")
+    reviewed_blob = git("cat-file", "blob", f"{final}:{reviewed}")
+    if draft_blob is None or reviewed_blob is None:
+        raise UsageError(f"candidate file is missing at a reviewed pin: {reviewed}")
+    if final != draft:
+        parents = git("rev-list", "--parents", "-n", "1", final)
+        changed = git("diff", "--name-only", "--no-renames", "-z", draft, final, "--")
+        if parents != f"{final} {draft}\n".encode() or changed != os.fsencode(reviewed) + b"\0":
+            raise UsageError("review correction must be one commit on the draft changing only the candidate file")
+    if current != reviewed:
+        change = git("--literal-pathspecs", "diff", "--name-status", "-M100%", "-z",
+                     final, "HEAD", "--", reviewed, current)
+        rename = b"\0".join((b"R100", os.fsencode(reviewed), os.fsencode(current), b""))
+        if change != rename or os.path.lexists(checkout / reviewed) or git(
+                "cat-file", "blob", f":0:{reviewed}") is not None:
+            raise UsageError(f"not the reviewed file or its unchanged Git rename: {current}")
+    if (git("cat-file", "blob", f"HEAD:{current}") != reviewed_blob or
+            not matches_checkout(checkout, current, reviewed_blob)):
+        raise UsageError(f"{current} differs from the reviewed version at {final}; review the current version")
+    return f"{final}:{reviewed}"
+
+
+def latest_review_pin(checkout, records, folder, paths, artifact, requirements=None):
+    relative = (folder / artifact).as_posix()
+    aliases = {(path / artifact).as_posix() for path in paths}
+    matches = [(path, meta, candidate) for path, meta, candidate in records
+               if candidate and candidate[1] in aliases]
+    if not matches:
+        raise UsageError(f"{relative}: no saved review run for this file")
+    path, meta, candidate = max(matches, key=lambda item: (item[1]["started_at"], item[0].name))
+    try:
+        for other, later, _ in records:
+            if (meta["session_id"] and later["parent_id"] and later["session_id"] == meta["session_id"]
+                    and later["started_at"] > meta["started_at"]):
+                raise UsageError(f"a newer turn exists in this review session: {other.name}")
+        pin = resolve_review_pin(checkout, path, meta, candidate, relative)
+        if requirements and (delivery := meta.get("lead_delivery")) is not None:
+            git = partial(git_output, "-C", str(checkout))
+            reviewed = delivery.get("requirements")
+            expected = git("cat-file", "blob", requirements)
+            if not reviewed or expected is None or git("cat-file", "blob", reviewed) != expected:
+                raise UsageError("review the verification document against the current approved requirements")
+        return pin
+    except UsageError as exc:
+        raise UsageError(f"{relative}: {exc}") from exc
+
+
+def handoff_inputs(root, role, cwd, parent, worktree):
+    policy = handoff_policy()
+    if role not in policy["roles"]:
+        return None, {}
+    bound = parent.get("work_scope") if parent else None
+    checkout = checkout_root(cwd)
+    if bound and (not checkout or checkout != checkout_root(parent["cwd"])):
+        raise UsageError("continue this work in the implementation worker's original checkout")
+    scope = scoped_work_folder(checkout, cwd, policy, bound) if checkout else None
+    if not scope:
+        return None, {}
+    if worktree is not None:
+        raise UsageError("launch this worker from the intended Git checkout without --worktree")
+    name, current, paths = scope
+
+    records = review_records(root)
+    reviews = policy["document_reviews"]
+    pins = {}
+    for spec in reviews.values():
+        dependency = spec.get("requires")
+        required_pin = pins[str(current / reviews[dependency]["file"])] if dependency else None
+        pins[str(current / spec["file"])] = latest_review_pin(
+            checkout, records, current, paths, spec["file"], requirements=required_pin)
+    return name, pins
 
 
 def session_api(meta, operation, payload=None):
@@ -1160,6 +1521,9 @@ def parser():
     run.add_argument("--title")
     run.add_argument("--worktree", nargs="?", const="", metavar="NAME")
     run.add_argument("--plugin-dir", metavar="PATH", help="load a local Claude Code plugin")
+    stage = commands.add_parser("stage", help="record a lead stage boundary")
+    stage.add_argument("stage", metavar="NUMBER|end")
+    stage.add_argument("--work", metavar="PATH", help="repository-relative feature work folder")
     ask = commands.add_parser("ask")
     ask.add_argument("id")
     ask.add_argument("--fast", action="store_true", help="resume using the configured fast model")
@@ -1170,9 +1534,13 @@ def parser():
     for command in (steer, queue):
         command.add_argument("id")
     for command in (run, ask, steer, queue):
-        prompt = command.add_mutually_exclusive_group(required=True)
+        prompt = command.add_mutually_exclusive_group(required=command is not ask)
         prompt.add_argument("--brief", metavar="FILE", help="read a UTF-8 brief (use - for stdin)")
         prompt.add_argument("--message", metavar="TEXT")
+        if command is run:
+            prompt.add_argument("--document", metavar="prd|checks", help="review the active feature's document")
+        if command in (run, ask):
+            command.add_argument("--previous", metavar="SHA:PATH", help="previous approved version of the document")
     for command in (run, ask):
         command.add_argument("--bg", action="store_true")
     commands.add_parser("interrupt", help="interrupt a running worker").add_argument("id")
@@ -1186,6 +1554,8 @@ def parser():
 
 
 def main():
+    if sys.argv[1:] == ["_lead-hook"]:
+        return lead_dialogue.hook(PLUGIN_ROOT)
     if os.environ.pop("BSTACK_CPA_COORDINATOR", None) == "1":
         # The proxy is for the coordinator only. Restore native provider routing for workers.
         for key in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_DEFAULT_HAIKU_MODEL"):
@@ -1208,10 +1578,21 @@ def main():
     args = parser().parse_args()
     if args.command == "config":
         return show_config()
-    root = run_root(repository_root())
+    repo = repository_root()
+    if args.command == "stage":
+        return mark_stage(args, repo)
+    root = run_root(repo)
     if args.command in ("run", "ask"):
+        document_review = (args.document is not None if args.command == "run" else
+                           args.brief is None and args.message is None)
         with ExitStack() as resources:
-            directory, meta, owner_fd = prepare(root, args, resources)
+            if document_review:
+                # Select and reserve the delta together; never hold this lock during the review.
+                root.mkdir(parents=True, exist_ok=True)
+                with run_lock(root):
+                    directory, meta, owner_fd = prepare(root, args, resources, document_review=True)
+            else:
+                directory, meta, owner_fd = prepare(root, args, resources)
             return launch(directory, meta, args, owner_fd)
     if args.command == "status" and args.id is None:
         return show_recent(root)
