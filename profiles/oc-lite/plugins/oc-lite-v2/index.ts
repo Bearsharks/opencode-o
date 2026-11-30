@@ -6,6 +6,11 @@ import YAML from "yaml"
 
 const names = ["worker", "runner"] as const
 const profileDirectory = fileURLToPath(new URL("../../", import.meta.url))
+const compactionNote = [
+  "When you write the checkpoint summary, keep its required headings and add two things under `## Important Context`:",
+  "- Approaches that were tried in this conversation and failed, each with the reason it failed, so the next agent does not repeat them. List only what was actually tried.",
+  "- For each fact you record there, whether it was verified (name the command that was run or the file that was read) or is an assumption nobody checked.",
+].join("\n")
 const basePermissions = [
   { action: "*", resource: "*", effect: "allow" },
   { action: "external_directory", resource: "*", effect: "ask" },
@@ -94,6 +99,12 @@ export default Plugin.define({
         if (runnerRequest?.reasoningEffort !== undefined) event.options.reasoningEffort = runnerRequest.reasoningEffort
         if (runnerRequest?.textVerbosity !== undefined) event.options.textVerbosity = runnerRequest.textVerbosity
       }
+    })
+
+    // Core appends its own summary template after this hook and rejects a
+    // summary without that template's headings, so add to it rather than replace it.
+    await ctx.session.hook("compaction", (event) => {
+      event.system.push({ type: "text", text: compactionNote })
     })
 
     // The V2 subagent tool passes `agent`, not V1 `subagent_type`. Guard the

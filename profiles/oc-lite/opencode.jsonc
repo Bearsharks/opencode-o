@@ -12,42 +12,70 @@
         "gpt-6-sol": {
           "limit": {
             "context": 1000000,
-            "input": 872000,
+            "input": 272000,
             "output": 128000
           }
         },
         "gpt-6-sol-fast": {
           "limit": {
             "context": 1000000,
-            "input": 872000,
+            "input": 272000,
             "output": 128000
           }
         },
         "gpt-6.1-sol": {
           "limit": {
             "context": 500000,
-            "input": 372000,
+            "input": 272000,
             "output": 128000
           }
         },
         "gpt-6.1-sol-fast": {
           "limit": {
             "context": 500000,
-            "input": 372000,
+            "input": 272000,
             "output": 128000
           }
         },
         "gpt-6-astra": {
           "limit": {
             "context": 500000,
-            "input": 372000,
+            "input": 272000,
             "output": 128000
           }
         },
         "gpt-6-astra-fast": {
           "limit": {
             "context": 500000,
-            "input": 372000,
+            "input": 272000,
+            "output": 128000
+          }
+        },
+        "gpt-6.2-sol": {
+          "limit": {
+            "context": 1050000,
+            "input": 272000,
+            "output": 128000
+          }
+        },
+        "gpt-6.2-sol-fast": {
+          "limit": {
+            "context": 1050000,
+            "input": 272000,
+            "output": 128000
+          }
+        },
+        "gpt-6.2-astra": {
+          "limit": {
+            "context": 1050000,
+            "input": 272000,
+            "output": 128000
+          }
+        },
+        "gpt-6.2-astra-fast": {
+          "limit": {
+            "context": 1050000,
+            "input": 272000,
             "output": 128000
           }
         }

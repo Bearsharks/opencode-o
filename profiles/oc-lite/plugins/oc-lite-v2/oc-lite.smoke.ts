@@ -126,6 +126,15 @@ for (const options of [{}, { reasoningEffort: "medium", textVerbosity: "high" }]
   await context(worker)
   assert.deepEqual(worker, original, "Worker's selected model, variant and request options must remain untouched")
 }
+const compaction = hooks.get("session.compaction")!
+const summaryRequest = { agent: "worker", system: [{ type: "text", text: "Worker instructions" }], messages: [{ role: "user" }], options: {} }
+await compaction(summaryRequest)
+assert.equal(summaryRequest.system.length, 2, "Compaction keeps the agent's system prompt and adds one note")
+assert.match(summaryRequest.system[1].text, /keep its required headings/)
+assert.match(summaryRequest.system[1].text, /tried in this conversation and failed, each with the reason/)
+assert.match(summaryRequest.system[1].text, /verified .* or is an assumption/)
+assert.deepEqual(summaryRequest.messages, [{ role: "user" }], "Compaction must not alter the transcript being summarized")
+assert.equal("result" in summaryRequest, false, "Core, not the plugin, writes the summary")
 agents.set("worker", { permissions: [], system: "Another user's worker", request: { body: {} } })
 await assert.rejects(plugin.setup(ctx as never), /refuses conflicting worker agent instructions/)
 agents.set("worker", { permissions: [{ action: "shell", resource: "rm -rf *", effect: "ask" }], request: { body: {} } })
