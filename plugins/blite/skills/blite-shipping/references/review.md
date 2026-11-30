@@ -9,21 +9,21 @@ Send one per perspective, with the other perspective's section removed.
 
 Confirm the pins before judging. The revision a checkout happens to start at is not a pin.
 
-A verification method exists to show its requirement's success definition, so passing it and meeting that definition should be the same thing. Where they are not, direct the check to be strengthened or weakened under `check`; a mismatch blocks like an unmet criterion. You direct; the lead changes the check, and you do not write it or its tests. You cannot change a success definition.
+Block only on a failure you observed at the pinned head. Name the input and state, what you saw, and the success definition, design decision, or contract it breaks. A counterexample the code handles correctly is not a finding. When a verification method would miss a break you did not observe, say so under `note`. A case the criteria do not decide goes under `note` as a decision for the user, even when the code fails it.
+
+When an agreed verification method fails although you saw its success definition met, report under `check` what the method demands that the definition does not need. You direct; the lead changes the method with the user, and you do not write it or its tests. You cannot change a success definition.
 
 ## Structure
 
-Review the pinned diff against the design. Trace each changed contract from its producer through its consumers. Check ownership, retired paths and their remaining callers, duplicate decisions, and exception branches.
+Review the pinned diff against the design. Trace each changed contract from its producer through its consumers. Check ownership, retired paths and their remaining callers, duplicate decisions, and exception branches. Where a verification method relies on cases sharing one implementation, confirm in the diff that they do.
 
 ## Behavior
 
 Verify the behavior a user would meet at the pinned head, with the project's verification skill or named driver. An author's summary, a planned verification method, a green CI run, or a mock is not an observation.
 
-Judge each requirement's verification method by the success definition it must show, not by the method alone. Ask whether the method covers the path a user takes and its important failure boundaries, and whether it would fail if the behavior broke; when that is unclear, run a focused counterexample.
+Judge each requirement by its success definition, not by its method alone. Take the path a user takes; where the method leaves part of the success definition unobserved, run a focused counterexample at the pinned head.
 
-Where a requirement's method was changed, judge the latest agreed one.
-
-A requirement passes only when its verification method passes and you saw its success definition met. Report each requirement in `evidence` as `<requirement ID> <PASS|FAIL|BLOCKED> | success definition | observed outcome or missing evidence | evidence reference`.
+A requirement passes only when its verification method passes and you saw its success definition met. The agreed method's pass condition is what counts as seeing it; look further when you doubt it, and block only on what you then observe. Report each requirement in `evidence` as `<requirement ID> <PASS|FAIL|BLOCKED> | success definition | observed outcome or missing evidence | evidence reference`.
 
 ## Output
 
@@ -43,8 +43,8 @@ Return one raw JSON object, with no Markdown fence or surrounding prose.
     {
       "criterion": "<the row or requirement, and the outcome it expects>",
       "purpose": "<met, not met, or not determined, and what you saw or what is missing>",
-      "code": "<what the code must do that it does not, or must stop doing>",
-      "check": "<strengthen or weaken, and what: what the check must also show, or what it demands that the success definition does not need>",
+      "code": "<the input and state that failed, and what the code must do that it does not, or must stop doing>",
+      "check": "<what the agreed method demands that the success definition does not need>",
       "cannot_close": "<why nothing within this scope closes it>",
       "note": "<a suggestion or a decision for the user that blocks nothing>"
     }

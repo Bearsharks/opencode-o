@@ -1,6 +1,6 @@
 ---
 name: blite-mode
-description: Lead work with blite's rules and workers. A request to build a feature goes through a user-approved PRD, architecture, and verification, then worker implementation and independent review before merge; any other request follows the user's instructions. Use for /blite:blite-mode.
+description: Lead work with blite's rules and workers. A request to build a feature goes through a user-approved PRD and a design with its verification methods, then worker implementation and independent review before merge; any other request follows the user's instructions. Use for /blite:blite-mode.
 disable-model-invocation: true
 ---
 

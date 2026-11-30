@@ -2,7 +2,7 @@
 
 새 기능 하나를 증거로 끝까지 만듭니다.
 
-단계는 PRD, 아키텍처, 검증, 구현, 정리와 PR, 검수와 병합입니다. 순서와 조건은 [playbook](playbook.md)에 있습니다.
+단계는 PRD, 설계와 검증, 구현, 정리와 PR, 검수와 병합입니다. 순서와 조건은 [playbook](playbook.md)에 있습니다.
 
 ```bash
 claude plugin marketplace add /path/to/opencode-o

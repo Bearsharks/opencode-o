@@ -35,4 +35,4 @@ A role selects a model and an instruction file from `config/models.json`; `confi
 
 ## Feature implementation
 
-While your session has a feature at stage 4 or later, `run --role impl|hard` and `ask` of such a run attach the approved PRD and Checks pins to the brief. They refuse to start before stage 4, from another checkout, with `--worktree`, or when a plan review is missing, unresolved, or does not match the current file. Settle what the refusal names, then launch again. Outside a feature, they start as usual.
+While your session has a feature at stage 3 or later, `run --role impl|hard` and `ask` of such a run attach the approved PRD and design pins to the brief. They refuse to start before stage 3, from another checkout, with `--worktree`, or when a plan review is missing, unresolved, or does not match the current file. Settle what the refusal names, then launch again. Outside a feature, they start as usual.

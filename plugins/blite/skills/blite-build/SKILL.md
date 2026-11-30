@@ -14,9 +14,9 @@ If you are the lead, first read [Every agent](../../instructions/global.md), [Le
 
 Preconditions: the requirements with their success definitions, the policies to keep or change, the agreed design, and the agreed verification method for each requirement.
 
-Start an `impl` worker with the agreed design and the write scope. The launcher attaches the approved requirements and verification methods.
+Start an `impl` worker with the write scope. The launcher attaches the approved requirements, design, and verification methods.
 
-Accept the implementation when each requirement's latest agreed verification method passes at the head and was observed to fail when the behavior is absent.
+Accept the implementation when each requirement's agreed verification method passes at the head and was observed to fail when the behavior is absent.
 
 ## PR
 
