@@ -11,7 +11,7 @@ Confirm the pins before judging. The revision a checkout happens to start at is 
 
 Block only on a failure you observed at the pinned head. Name the input and state, what you saw, and the success definition, design decision, or contract it breaks. A counterexample the code handles correctly is not a finding. When a verification method would miss a break you did not observe, say so under `note`. A case the criteria do not decide goes under `note` as a decision for the user, even when the code fails it.
 
-When an agreed verification method fails although you saw its success definition met, report under `check` what the method demands that the definition does not need. You direct; the lead changes the method with the user, and you do not write it or its tests. You cannot change a success definition.
+When an agreed verification method is wrong, report under `check` how: it fails although you saw its success definition met, because it demands what the definition does not need, or it passed while a failure you observed was present. You direct; the lead changes the method with the user, and you do not write it or its tests. You cannot change a success definition.
 
 ## Structure
 
@@ -21,9 +21,9 @@ Review the pinned diff against the design. Trace each changed contract from its 
 
 Verify the behavior a user would meet at the pinned head, with the project's verification skill or named driver. An author's summary, a planned verification method, a green CI run, or a mock is not an observation.
 
-Judge each requirement by its success definition, not by its method alone. Take the path a user takes; where the method leaves part of the success definition unobserved, run a focused counterexample at the pinned head.
+Judge each requirement by its success definition, not by its method alone. Take the path a user takes. Run a check beyond the agreed method only when you can name an input and state, and the source location of a path the method does not take; a general doubt is not a reason.
 
-A requirement passes only when its verification method passes and you saw its success definition met. The agreed method's pass condition is what counts as seeing it; look further when you doubt it, and block only on what you then observe. Report each requirement in `evidence` as `<requirement ID> <PASS|FAIL|BLOCKED> | success definition | observed outcome or missing evidence | evidence reference`.
+A requirement passes only when its verification method passes and you saw its success definition met. The agreed method's pass condition is what counts as seeing it. Report each requirement in `evidence` as `<requirement ID> <PASS|FAIL|BLOCKED> | success definition | observed outcome or missing evidence | evidence reference`.
 
 ## Output
 
@@ -44,7 +44,7 @@ Return one raw JSON object, with no Markdown fence or surrounding prose.
       "criterion": "<the row or requirement, and the outcome it expects>",
       "purpose": "<met, not met, or not determined, and what you saw or what is missing>",
       "code": "<the input and state that failed, and what the code must do that it does not, or must stop doing>",
-      "check": "<what the agreed method demands that the success definition does not need>",
+      "check": "<how the agreed method is wrong: it demands what the success definition does not need, or it passed while the failure you observed was present>",
       "cannot_close": "<why nothing within this scope closes it>",
       "note": "<a suggestion or a decision for the user that blocks nothing>"
     }

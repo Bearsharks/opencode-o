@@ -40,7 +40,7 @@ If a fix brings the implementation into line with the approved requirements, des
 
 ## When review does not pass
 
-Find why the Shipping findings were missed and fix the change, not only the findings. Follow the rework path above, then send the new PR head back to the same Shipping run.
+Find why the Shipping findings were missed and fix the change, not only the findings. Follow the rework path above, then send the new PR head back to the same Shipping run. When a finding carries `check`, change the verification method with the user along the rework path: drop what the success definition does not need, or add the observed counterexample.
 
 Escalate to the user if a finding says it cannot be closed, or if the PR has been reworked twice and still does not pass.
 
