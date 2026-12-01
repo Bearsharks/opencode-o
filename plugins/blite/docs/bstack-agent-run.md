@@ -2,7 +2,7 @@
 
 `bin/bstack-agent-run` starts a worker in its own session, keeps the worker's transcript out of the caller's context, and returns only the worker's final answer. It records every run under `state/runs/` in the plugin folder. It does not judge the work.
 
-In a Claude Code session it is `${CLAUDE_PLUGIN_ROOT}/bin/bstack-agent-run`; from a checkout, use the absolute path to `plugins/blite/bin/bstack-agent-run`. Run it from the target repository.
+It is `bin/bstack-agent-run` in the plugin folder, two levels above the blite-mode skill's base directory; call it by that absolute path. Run it from the target repository.
 
 ```text
 bstack-agent-run run --role <impl|hard|explore|feature-review> (--brief FILE | --message TEXT) [--title TITLE] [--worktree[=NAME]] [--bg] [--model MODEL] [--fast]

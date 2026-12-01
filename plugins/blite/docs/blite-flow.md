@@ -1,6 +1,6 @@
 # blite-flow
 
-`bin/blite-flow` keeps a feature's stages and plan reviews. In a Claude Code session it is `${CLAUDE_PLUGIN_ROOT}/bin/blite-flow`; run it from the feature checkout, as a direct foreground Bash call, not inside a compound command, in a session with the plugin enabled.
+`bin/blite-flow` keeps a feature's stages and plan reviews. It is `bin/blite-flow` in the plugin folder, two levels above the blite-mode skill's base directory; run it from the feature checkout, as a direct foreground Bash call, not inside a compound command, in a session with the plugin enabled.
 
 ```text
 blite-flow stage 1 --work .bstack/<name>

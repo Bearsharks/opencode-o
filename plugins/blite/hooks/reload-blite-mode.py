@@ -3,7 +3,7 @@
 
 A compaction summary keeps the gist of the rules, not the rules. When /blite:blite-mode ran
 earlier in the session, the skill lists the documents the lead must read again. The note also
-names the playbook, step, and work folder that blite-flow recorded for this session.
+names the playbook, step, and bstack folder that blite-flow recorded for this session.
 """
 import json
 import subprocess
@@ -54,7 +54,7 @@ def recorded_flow(event):
     if not status:
         return "blite-flow has no active flow for this session."
     return (f"blite-flow records this session at step {status['stage']} of `{status['playbook']}`, "
-            f"work folder `{status['work']}` in `{status['checkout']}`.")
+            f"bstack folder `{status['work']}` in `{status['checkout']}`.")
 
 
 def main():

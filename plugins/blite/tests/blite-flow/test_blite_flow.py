@@ -179,7 +179,7 @@ class BliteFlowTest(Harness):
         self.assertIn("invoke the blite-mode skill", before)
         self.assertIn("no active flow for this session", before)
         self.assertEqual(self.stage("1", "--work=.bstack/wax").returncode, 0)
-        self.assertIn(f"step 1 of `skills/blite-mode/references/feature.md`, work folder `.bstack/wax` "
+        self.assertIn(f"step 1 of `skills/blite-mode/references/feature.md`, bstack folder `.bstack/wax` "
                       f"in `{self.cwd}`", self.compaction_note(ran))
         self.advance("end")
         self.assertIn("no active flow for this session", self.compaction_note(ran))
@@ -432,11 +432,11 @@ class BliteFlowTest(Harness):
         self.advance(4)
         (self.cwd / ".bstack" / "archive").mkdir()
         self.git("mv", ".bstack/feature", ".bstack/archive/feature")
-        self.git("commit", "-qm", "archive the work folder")
+        self.git("commit", "-qm", "archive the bstack folder")
         shipping = self.implement()
         self.assertIn("`.bstack/archive/feature/design.md`", self.worker_input(shipping)["brief"])
         (self.cwd / ".bstack" / "feature").mkdir()
-        self.implement(error="expected one work folder")
+        self.implement(error="expected one bstack folder")
         (self.cwd / ".bstack" / "feature").rmdir()
 
         for name in ("BLITE_LEAD_SESSION", "BLITE_LEAD_TRANSCRIPT"):

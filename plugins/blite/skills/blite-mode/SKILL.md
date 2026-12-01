@@ -22,9 +22,9 @@ Read and follow the playbook whose row covers the request. When no row does, fol
 
 ## What every playbook shares
 
-- **Work folder.** A piece of work keeps its artifacts in `.bstack/<name>/`. Every folder directly under `.bstack/` other than `archive/` is work in progress; look at them before you start, and ask the user when you cannot tell whether the request continues one. New work gets a lowercase kebab-case name, not `archive`, that exists neither as `.bstack/<name>/` nor as `.bstack/archive/<name>/`. Evidence that exists nowhere else, such as experiment or measurement results, goes in the work folder's `evidence/`, linked from the artifact that relies on it. Archiving is `git mv .bstack/<name> .bstack/archive/<name>` and its commit; work the user dropped is archived too.
+- **bstack folder.** A piece of work keeps its artifacts in `.bstack/<name>/`. Every folder directly under `.bstack/` other than `archive/` is work in progress; look at them before you start, and ask the user when you cannot tell whether the request continues one. New work gets a lowercase kebab-case name, not `archive`, that exists neither as `.bstack/<name>/` nor as `.bstack/archive/<name>/`. Evidence that exists nowhere else, such as experiment or measurement results, goes in the bstack folder's `evidence/`, linked from the artifact that relies on it. Archiving is `git mv .bstack/<name> .bstack/archive/<name>` and its commit; work the user dropped is archived too.
 - **Backlog.** `.bstack/backlog.md` on the base branch holds two tables: `백로그` for work to do later, with the columns `할 일 | 해소 조건 | 출처`, and `알려진 문제` for behavior that merged wrong or incomplete, with the columns `문제 | 해소 조건 | 출처`. The source is a PR URL or the run ID that found it. Add rows on the updated base branch, commit, and push.
 
 ## After a compaction
 
-The session note names the playbook, the step, and the work folder that blite-flow recorded. Read that playbook and the work folder, then continue from that step. Do not start step 1 again.
+The session note names the playbook, the step, and the bstack folder that blite-flow recorded. Read that playbook and the bstack folder, then continue from that step. Do not start step 1 again.

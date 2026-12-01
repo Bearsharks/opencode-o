@@ -52,16 +52,16 @@ def policy():
 
 
 def work_name(path, rules):
-    """Identify one feature before and after its work folder is archived."""
+    """Identify one feature before and after its bstack folder is archived."""
     parts, root = Path(path).parts, Path(rules["work_root"]).parts
     if parts[:len(root)] != root:
-        raise UsageError("expected a repository-relative feature work folder")
+        raise UsageError("expected a repository-relative feature bstack folder")
     parts = parts[len(root):]
     if len(parts) == 2 and parts[0] == rules["archive"]:
         parts = parts[1:]
     if (len(parts) != 1 or parts[0] == rules["archive"] or
             not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", parts[0])):
-        raise UsageError("expected a feature work folder with a lowercase kebab-case name")
+        raise UsageError("expected a feature bstack folder with a lowercase kebab-case name")
     return (Path(*root) / parts[0]).as_posix()
 
 
@@ -71,7 +71,7 @@ def work_folder(checkout, work, rules):
     root = Path(rules["work_root"])
     present = [path for path in (root / name, root / rules["archive"] / name) if (checkout / path).is_dir()]
     if len(present) != 1:
-        raise UsageError(f"expected one work folder for {work} in {checkout}")
+        raise UsageError(f"expected one bstack folder for {work} in {checkout}")
     return present[0]
 
 
@@ -92,7 +92,7 @@ def current(session, transcript):
 # Stages
 
 def lead_status():
-    """Print the session's active flow, step, and work folder as one JSON line, or nothing."""
+    """Print the session's active flow, step, and bstack folder as one JSON line, or nothing."""
     event = json.load(sys.stdin)
     session = event.get("session_id") if isinstance(event, dict) else None
     try:
@@ -486,7 +486,7 @@ def parser():
     commands = cli.add_subparsers(dest="command", required=True)
     stage_command = commands.add_parser("stage", help="start the next lead stage, or end the feature")
     stage_command.add_argument("stage", metavar="NUMBER|end")
-    stage_command.add_argument("--work", metavar="PATH", help="repository-relative feature work folder")
+    stage_command.add_argument("--work", metavar="PATH", help="repository-relative feature bstack folder")
     review = commands.add_parser("plan-review", help="review a plan document, or ask its reviewer again")
     review.add_argument("target", metavar="DOCUMENT|ask")
     review.add_argument("id", nargs="?")

@@ -10,12 +10,12 @@ The goal is a feature that works for the user, proven by verification methods ag
 
 Five steps take one feature from request to merge. A step is finished when its artifact exists as its skill defines it. Do not start a step before the preceding artifact is final.
 
-| Step | Who | Artifact, in the work folder unless stated | Defined by |
+| Step | Who | Artifact, in the bstack folder unless stated | Defined by |
 |---|---|---|---|
 | 1. PRD | Lead with the user, then the PRD reviewer | Reviewed `index.md` | [blite-feature](../../blite-feature/SKILL.md) |
 | 2. Design and verification | Lead with the user, then the design reviewer | Reviewed `design.md` | [blite-design](../../blite-design/SKILL.md) |
 | 3. Implement | `impl` worker | Verified implementation, with `evidence/implementation.md` | [blite-build](../../blite-build/SKILL.md) |
-| 4. Clean up and open the PR | `impl` worker | A ready PR at a pinned head, with the work folder archived | [blite-build](../../blite-build/SKILL.md) |
+| 4. Clean up and open the PR | `impl` worker | A ready PR at a pinned head, with the bstack folder archived | [blite-build](../../blite-build/SKILL.md) |
 | 5. Review and merge | Shipping worker with two `feature-review` sessions | Both verdicts and the merge commit | [blite-shipping](../../blite-shipping/SKILL.md) |
 
 ## Stages
