@@ -569,6 +569,10 @@ class BstackAgentRunTest(Harness):
                          r'title="bstack explore" elapsed=\d+s fast=false\n$')
         self.assert_speed(run_id, "openai/gpt-6-luna-fast", "openai/gpt-6-luna-fast", False)
 
+    def test_answer_also_ends_at_a_final_step_finish(self):
+        run_id = self.run_id(self.call("run", "--role", "impl", "--message", "start", mode="final-finish"))
+        self.assertEqual(self.call("result", run_id).stdout, "fake answer\n")
+
     def test_ask_uses_parent_session_model_and_role(self):
         parent = self.run_id(self.call("run", "--role", "hard", "--model", "provider/custom",
                                        "--message", "start"))

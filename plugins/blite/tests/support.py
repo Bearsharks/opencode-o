@@ -93,7 +93,8 @@ event("step_start", "step-start", messageID="msg_final")
 event("text", "text", text="🍀" * 6100 if mode == "long" else answer)
 if mode == "multipart":
     event("text", "text", text="second part")
-event("step_finish", "step-finish", reason="stop")
+if mode == "final-finish":
+    event("step_finish", "step-finish", reason="stop")
 """
 
 FAKE_CLAUDE = """\

@@ -585,6 +585,12 @@ class EventReader:
                 self.answer = "\n\n".join(self.parts)
             self.parts.clear()
 
+    def result(self):
+        # OpenCode 2 sends no step_finish after the final, tool-free step.
+        if self.parts and not self.used_tool:
+            return "\n\n".join(self.parts)
+        return self.answer
+
 
 def export_command(meta):
     if meta["session_id"]:
@@ -753,7 +759,7 @@ def perform_opencode(directory, meta, worktree, brief, preamble, env, diagnostic
         elif isinstance(exc, PermissionError):
             exit_code = 126
     # The worker can confirm a user abort even if the control API reply was lost.
-    return finish(directory, meta, exit_code, diagnostics, answer=reader.answer,
+    return finish(directory, meta, exit_code, diagnostics, answer=reader.result(),
                   interrupted=reader.interrupted)
 
 
