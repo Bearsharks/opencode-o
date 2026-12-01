@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -144,10 +143,9 @@ class BstackAgentRunTest(Harness):
         sid = meta["session_id"]
         self.assertEqual(proc.stdout, f"id={run_id} status=done model=claude:sonnet "
                                       f"session={sid} fast=false\nfake Claude answer")
-        allowed_tools = [f"Bash({shlex.quote(str(self.plugin / 'bin/bstack-agent-run'))}:*)"]
+        allowed_tools = []
         self.assertEqual(self.assert_claude_preamble(run_id, "feature-review", self.claude_input(run_id)), [
-            "-p", "--model", "sonnet", "--output-format", "json", "--permission-mode", "acceptEdits",
-            "--allowedTools", *allowed_tools,
+            "-p", "--model", "sonnet", "--output-format", "json", "--permission-mode", "auto",
             "--session-id", sid,
         ])
         transcript = self.claude_config / "projects" / "-fake-project" / f"{sid}.jsonl"
@@ -204,6 +202,7 @@ class BstackAgentRunTest(Harness):
         plugin = self.cwd / "a local plugin"
         plugin.mkdir()
         self.config["claude"]["permission_mode"] = "plan"
+        self.config["claude"]["allowed_tools"] = ["Bash(<plugin-dir>/bin/bstack-agent-run:*)"]
         self.write_config()
         parent = self.run_id(self.call("run", "--role", "hard", "--model", "claude:opus",
                                        "--worktree", "my-tree", "--plugin-dir", plugin.name,
@@ -241,7 +240,7 @@ class BstackAgentRunTest(Harness):
                 self.assertEqual(meta["allowed_tools"], rules)
                 self.assertEqual(self.assert_claude_preamble(run_id, "feature-review", self.claude_input(run_id)), [
                     "-p", "--model", "haiku", "--output-format", "json",
-                    "--permission-mode", "acceptEdits",
+                    "--permission-mode", "auto",
                     *(["--allowedTools", *rules] if rules else []),
                     "--session-id", meta["session_id"],
                 ])
@@ -258,6 +257,8 @@ class BstackAgentRunTest(Harness):
                 self.assertFalse(self.root.exists())
 
     def test_claude_allowed_tools_rejects_wildcard_in_plugin_path(self):
+        self.config["claude"]["allowed_tools"] = ["Bash(<plugin-dir>/bin/bstack-agent-run:*)"]
+        self.write_config()
         proc = self.call("run", "--role", "feature-review", "--model", "claude:haiku",
                          "--plugin-dir", "plugin*", "--message", "go")
         self.assertEqual(proc.returncode, 2, proc.stderr)
@@ -605,13 +606,52 @@ class BstackAgentRunTest(Harness):
         self.assertEqual(self.status(child)["status"], "failed")
         self.assertFalse(proc.input_record.exists())
 
-    def test_ask_compact_rejects_claude(self):
-        self.config["roles"]["feature-review"] = "claude:opus"
-        self.write_config()
-        parent = self.run_id(self.call("run", "--role", "feature-review", "--message", "start"))
-        proc = self.call("ask", parent, "--compact", "--message", "rework")
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("--compact is not supported for Claude Code workers", proc.stderr)
+    def test_ask_compact_claude_compacts_session_before_sending(self):
+        plugin = self.cwd / "a local plugin"
+        plugin.mkdir()
+        parent = self.run_id(self.call("run", "--role", "feature-review", "--model", "claude:opus",
+                                       "--plugin-dir", plugin.name, "--message", "start"))
+        parent_meta = self.status(parent)
+        sid = parent_meta["session_id"]
+        child = self.run_id(self.call("ask", parent, "--compact", "--message", "rework"))
+        calls = self.api_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["argv"], [
+            "-p", "--model", "opus", "--output-format", "json", "--plugin-dir", str(plugin),
+            "--resume", sid, "/compact"])
+        self.assertEqual(calls[0]["cwd"], parent_meta["cwd"])
+        self.assertEqual(calls[0]["stdin"], "")
+        argv = self.claude_input(child)["argv"]
+        self.assertEqual(argv[argv.index("--resume") + 1], sid)
+        entries = [json.loads(line) for line in
+                   Path(parent_meta["transcript_path"]).read_text().splitlines()]
+        self.assertEqual([entry.get("subtype") for entry in entries],
+                         [None, "compact_boundary", None])
+        self.assertTrue(entries[-1]["message"].startswith("rework"))
+        child_meta = self.status(child)
+        self.assertEqual((child_meta["status"], child_meta["exit_code"]), ("done", 0))
+        self.assertEqual(child_meta["transcript_path"], parent_meta["transcript_path"])
+        self.assertTrue(self.call("result", child).stdout.startswith("fake Claude answer"))
+
+    def test_ask_compact_claude_failure_does_not_send_message(self):
+        for mode, reason in (("compact-no-boundary", "no compact_boundary added"),
+                             ("compact-error", "unexpected JSON result")):
+            with self.subTest(mode=mode):
+                self.api_log.unlink(missing_ok=True)
+                parent = self.run_id(self.call("run", "--role", "feature-review", "--model",
+                                               "claude:haiku", "--message", "start"))
+                transcript = Path(self.status(parent)["transcript_path"])
+                lines = transcript.read_text().splitlines()
+                proc = self.call("ask", parent, "--compact", "--message", "rework", mode=mode)
+                child = self.run_id(proc, code=1)
+                self.assertEqual(self.status(child)["status"], "failed")
+                self.assertFalse(proc.input_record.exists())
+                self.assertEqual([call["argv"][-1] for call in self.api_calls()], ["/compact"])
+                after = transcript.read_text().splitlines()
+                self.assertEqual(after[:len(lines)], lines)
+                self.assertNotIn("rework", "".join(after[len(lines):]))
+                self.assertIn(f"Claude Code compaction failed: {reason}",
+                              (self.root / child / "stderr.log").read_text())
 
     def test_ask_compact_codex_compacts_with_worker_settings_before_resuming(self):
         self.config["roles"]["impl"] = "codex:gpt-test#high"

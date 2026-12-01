@@ -117,6 +117,15 @@ if sid_flag == "--resume":
     transcript = next(matches)
 else:
     transcript = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / slug / f"{sid}.jsonl"
+if args[-1] == "/compact":
+    with Path(os.environ["FAKE_API_LOG"]).open("a") as log:
+        print(json.dumps({"argv": args, "cwd": str(Path.cwd()), "stdin": brief}), file=log)
+    if mode != "compact-no-boundary":
+        with transcript.open("a") as file:
+            print(json.dumps({"type": "system", "subtype": "compact_boundary"}), file=file)
+    print(json.dumps({"type": "result", "session_id": sid, "num_turns": 0, "result": "",
+                      "is_error": mode == "compact-error"}))
+    sys.exit()
 if mode not in {"malformed", "no-transcript"}:
     transcript.parent.mkdir(parents=True, exist_ok=True)
     with transcript.open("a") as file:

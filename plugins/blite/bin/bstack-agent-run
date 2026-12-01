@@ -463,8 +463,6 @@ def prepare(root, args, resources):
             raise UsageError("invalid Codex session id")
         codex_config = parent["codex_config"] if parent else codex_overrides(config)
     compact = getattr(args, "compact", False)
-    if compact and claude:
-        raise UsageError("--compact is not supported for Claude Code workers")
     cwd = Path(parent["cwd"]) if parent and (claude or codex) else Path.cwd()
     brief = get_brief(args)
     addition, guard = run_guard(config, role, cwd, args, parent)
@@ -759,7 +757,69 @@ def perform_opencode(directory, meta, worktree, brief, preamble, env, diagnostic
                   interrupted=reader.interrupted)
 
 
+CLAUDE_COMPACT_TIMEOUT = 900
+
+
+def claude_compact_boundaries(transcript):
+    count = 0
+    with open(transcript, "rb") as file:
+        for line in file:
+            if b"compact_boundary" not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(entry, dict) and entry.get("subtype") == "compact_boundary":
+                count += 1
+    return count
+
+
+def compact_claude(meta, env):
+    """Compact the worker's Claude Code session with `/compact` and confirm it in the transcript.
+
+    The exit code alone is not trusted: success needs a non-error JSON result and a new
+    compact_boundary entry in the session transcript.
+    """
+    session_id = meta["session_id"]
+    transcript = claude_transcript(session_id, meta["cwd"])
+    if transcript is None:
+        raise UsageError(f"Claude Code compaction failed: transcript not found for {session_id}")
+    before = claude_compact_boundaries(transcript)
+    cmd = [meta["cli"], "-p", "--model", meta["model"].removeprefix("claude:"),
+           "--output-format", "json"]
+    if meta["plugin_dir"] is not None:
+        cmd += ["--plugin-dir", meta["plugin_dir"]]
+    cmd += ["--resume", session_id, "/compact"]
+    try:
+        proc = subprocess.run(cmd, cwd=meta["cwd"], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=CLAUDE_COMPACT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise UsageError("Claude Code compaction failed: timed out") from None
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()[-500:]
+        raise UsageError(f"Claude Code compaction failed: exit code {proc.returncode}"
+                         + (f": {detail}" if detail else ""))
+    try:
+        payload = json.loads(proc.stdout)
+    except (ValueError, RecursionError):
+        payload = None
+    if not isinstance(payload, dict) or payload.get("is_error") is not False:
+        result = payload.get("result") if isinstance(payload, dict) else None
+        raise UsageError("Claude Code compaction failed: "
+                         + (str(result)[:500] if result else "unexpected JSON result"))
+    after = claude_transcript(session_id, meta["cwd"])
+    if after is None or claude_compact_boundaries(after) <= before:
+        raise UsageError("Claude Code compaction failed: no compact_boundary added to the transcript")
+
+
 def perform_claude(directory, meta, worktree, brief, preamble, env, diagnostics):
+    if meta.get("compact"):
+        try:
+            compact_claude(meta, env)
+        except (UsageError, OSError, ValueError) as exc:
+            diagnostics.error(exc)
+            return finish(directory, meta, 1, diagnostics)
     cmd = [meta["cli"], "-p", "--model", meta["model"].removeprefix("claude:"),
            "--output-format", "json", "--permission-mode", meta["permission_mode"]]
     if meta["allowed_tools"]:
@@ -1239,7 +1299,7 @@ def parser():
     ask.add_argument("id")
     ask.add_argument("--fast", action="store_true", help="resume using the configured fast model")
     ask.add_argument("--compact", action="store_true",
-                     help="compact the OpenCode or Codex session before sending the message")
+                     help="compact the OpenCode, Codex, or Claude Code session before sending the message")
     steer = commands.add_parser("steer", help="steer a running worker at its next step")
     queue = commands.add_parser("queue", help="queue a prompt for after the current turn")
     for command in (steer, queue):

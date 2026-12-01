@@ -24,7 +24,7 @@ Before the first discussion of step 1, run `blite-flow stage 1 --work .bstack/<n
 
 ## Reviewed handoffs
 
-Steps 1 and 2 end with a plan review. Commit the user-approved draft, then run `blite-flow plan-review prd` for `index.md` or `blite-flow plan-review design` for `design.md`; continue the same reviewer with `blite-flow plan-review ask <ID>`. The document is final at the commit that `blite-flow: approved <commit>:<path>` names, which includes the reviewer's corrections when it made any. No second sign-off is needed when the reviewer made the correction. Do not copy the approval dialogue into Git.
+Steps 1 and 2 end with a plan review. Commit the user-approved draft, then run `blite-flow plan-review prd` for `index.md` or `blite-flow plan-review design` for `design.md`; continue the same reviewer with `blite-flow plan-review ask <ID>`. The document is final at the commit that `blite-flow: approved <commit>:<path>` names, which includes the reviewer's corrections when it made any. No second sign-off is needed when the reviewer made the correction.
 
 Step 2 works from `index.md` at the approved commit that `blite-flow stage 2` prints, read with `git show`. If `stage` refuses, settle the plan review it names first.
 
