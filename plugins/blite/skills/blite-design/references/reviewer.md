@@ -10,9 +10,15 @@ Besides a decision that differs from what the user approved, these block: a stat
 
 ## Verification
 
-The goal is the smallest set of checks where passing means the success definition is met and an implementation that meets it does not fail. Check that each success definition has a row, and that the row's pass condition is the result the success definition names, so that passing shows the definition met and not only that the method ran. Where a row checks one representative case, check that the design or the source establishes that the cases share that implementation.
+Judge the verification table as a whole against one goal: the fewest checks such that passing means each success definition is met, and an implementation that meets them does not fail. Too many checks miss this goal as much as too few.
 
-Block a pass condition that a correct implementation could fail: one that demands what the success definition does not name. Block a missing check only when you can name an implementation that follows this design, passes the current checks, and fails its success definition, with the input, state, and source location; otherwise it is a non-blocking suggestion. An implementation the design rules out is not a counterexample; the diff is checked against the design at review. Report as removable a check on behavior the design leaves unchanged, and cases listed separately that take one path in the source; cite the shared code. A case the success definition does not decide is a decision for the user, not a missing check.
+Each success definition needs a row. For each row, ask three questions.
+
+1. **Can it pass while the success definition fails?** Count only implementations that follow this design, and name the input, state, and source location. An implementation the design rules out is not a counterexample; the diff is checked against the design at review.
+2. **Can it fail while the success definition is met?** That is a pass condition demanding what the success definition does not name.
+3. **Is it needed?** Take the check away. If no implementation that follows this design could then pass with a success definition unmet, the check is excess. A check on behavior the design leaves unchanged is excess. Cases listed separately that take one path in the source need one representative; cite the shared code.
+
+A yes to 1 or 2, or a no to 3, is a finding for the lead to settle with the user; the three weigh the same. Where a row relies on one representative case, check that the design or the source establishes that the cases share that implementation. A case the success definition does not decide is a decision for the user, not a missing check.
 
 ## Edits
 
