@@ -143,6 +143,11 @@ def lookup(root, run_id):
     directory = root / run_id
     if (directory / "meta.json").is_file():
         return directory
+    # Runs are scoped per repository; name the right one instead of only failing.
+    other = next(root.parent.glob(f"*/{run_id}/meta.json"), None)
+    if other:
+        cwd = read_meta(other.parent).get("cwd", "another repository")
+        raise UsageError(f"run {run_id} belongs to {cwd}; run this command from there")
     raise UsageError(f"run not found: {run_id}")
 
 

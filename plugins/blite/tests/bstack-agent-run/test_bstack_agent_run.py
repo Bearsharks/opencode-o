@@ -1014,7 +1014,9 @@ class BstackAgentRunTest(Harness):
         self.cwd = self.base / "other" / repo.name
         self.cwd.mkdir(parents=True)
         git("init", "-q")
-        self.assertEqual(self.call("status", a).returncode, 2)
+        elsewhere = self.call("status", a)
+        self.assertEqual(elsewhere.returncode, 2)
+        self.assertIn(f"run {a} belongs to {repo}; run this command from there", elsewhere.stderr)
 
     def test_run_records_live_under_the_plugin_copy(self):
         run_id = self.run_id(self.call("run", "--role", "impl", "--message", "test"))
