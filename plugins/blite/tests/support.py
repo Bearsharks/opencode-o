@@ -191,9 +191,8 @@ class Harness(unittest.TestCase):
         self.cwd = self.base / "repo"
         self.cwd.mkdir()
         self.plugin = self.base / "plugin"
-        for name in ("bin", "config", "instructions", "skills"):
+        for name in ("bin", "config", "hooks", "instructions", "skills"):
             shutil.copytree(SOURCE_PLUGIN / name, self.plugin / name)
-        shutil.copy2(SOURCE_PLUGIN / "playbook.md", self.plugin / "playbook.md")
         self.bstack = self.plugin / "bin" / "bstack-agent-run"
         key = hashlib.sha256(os.fsencode(self.cwd)).hexdigest()[:12]
         self.root = self.plugin / "state" / "runs" / f"{self.cwd.name}-{key}"

@@ -20,6 +20,7 @@ import lead_dialogue
 SCRIPT = Path(__file__).resolve()
 PLUGIN_ROOT = SCRIPT.parent.parent
 STATE = PLUGIN_ROOT / "state" / "flow"
+PLAYBOOK = PLUGIN_ROOT / "skills" / "blite-mode" / "references" / "feature.md"
 AGENT = PLUGIN_ROOT / "bin" / "bstack-agent-run"
 RUN_ID = re.compile(r"\d{8}-\d{6}-plan-review-[0-9a-f]{4}")
 
@@ -43,10 +44,10 @@ def checkout_root(cwd):
 
 
 def policy():
-    text = (PLUGIN_ROOT / "playbook.md").read_text(encoding="utf-8")
+    text = PLAYBOOK.read_text(encoding="utf-8")
     found = re.search(r"^<!-- blite-flow policy\n(.+)\n-->$", text, re.M)
     if not found:
-        raise UsageError("missing blite-flow policy in playbook.md")
+        raise UsageError(f"missing blite-flow policy in {PLAYBOOK.relative_to(PLUGIN_ROOT)}")
     return json.loads(found[1])
 
 
@@ -89,6 +90,22 @@ def current(session, transcript):
 
 
 # Stages
+
+def lead_status():
+    """Print the session's active flow, step, and work folder as one JSON line, or nothing."""
+    event = json.load(sys.stdin)
+    session = event.get("session_id") if isinstance(event, dict) else None
+    try:
+        path = lead_dialogue.log_path(STATE, session)
+    except ValueError:
+        return 0
+    active = lead_dialogue.active_stage(lead_dialogue.read_log(path) or []) if path.exists() else None
+    if active:
+        status = {"playbook": str(PLAYBOOK.relative_to(PLUGIN_ROOT)),
+                  **{key: active[key] for key in lead_dialogue.SCOPE}}
+        print(lead_dialogue.json_line(status))
+    return 0
+
 
 def stage(args):
     rules = policy()
@@ -480,6 +497,8 @@ def parser():
 def main():
     if sys.argv[1:] == ["_lead-hook"]:
         return lead_dialogue.hook(STATE)
+    if sys.argv[1:] == ["_lead-status"]:
+        return lead_status()
     args = parser().parse_args()
     if args.command == "stage":
         return stage(args)

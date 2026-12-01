@@ -72,6 +72,15 @@ class BliteFlowTest(Harness):
                               input=json.dumps(event), capture_output=True, text=True, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def compaction_note(self, transcript):
+        event = {"hook_event_name": "SessionStart", "source": "compact",
+                 "session_id": self.session, "transcript_path": str(transcript)}
+        proc = subprocess.run([sys.executable, str(self.plugin / "hooks" / "reload-blite-mode.py")],
+                              cwd=self.cwd, env=self.env, input=json.dumps(event),
+                              capture_output=True, text=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
+
     def rows(self):
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
@@ -159,6 +168,21 @@ class BliteFlowTest(Harness):
         self.assertEqual(set(self.root.glob("*")) if self.root.exists() else set(), existing)
 
     # Tests
+
+    def test_compaction_note_names_the_recorded_flow_step_and_work_folder(self):
+        self.feature_repo("wax")
+        ran = self.base / "blite-mode ran.jsonl"
+        ran.write_text(json.dumps({"type": "user", "message": {
+            "content": "<command-name>/blite:blite-mode</command-name> 왁스 버터를 만들자."}}) + "\n", encoding="utf-8")
+        self.say("user", "왁스 버터를 만들자.")
+        before = self.compaction_note(ran)
+        self.assertIn("invoke the blite-mode skill", before)
+        self.assertIn("no active flow for this session", before)
+        self.assertEqual(self.stage("1", "--work=.bstack/wax").returncode, 0)
+        self.assertIn(f"step 1 of `skills/blite-mode/references/feature.md`, work folder `.bstack/wax` "
+                      f"in `{self.cwd}`", self.compaction_note(ran))
+        self.advance("end")
+        self.assertIn("no active flow for this session", self.compaction_note(ran))
 
     def test_stages_tag_an_append_only_log_of_the_feature_dialogue(self):
         self.feature_repo("wax")
