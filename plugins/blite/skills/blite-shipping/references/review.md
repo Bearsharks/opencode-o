@@ -15,7 +15,7 @@ When an agreed verification method is wrong, report under `check` how: it fails 
 
 ## Structure
 
-Review the pinned diff against the design. Trace each changed contract from its producer through its consumers. Check ownership, retired paths and their remaining callers, duplicate decisions, and exception branches. Where a verification method relies on cases sharing one implementation, confirm in the diff that they do.
+Review the pinned diff against the design. Trace each changed contract from its producer through its consumers. Check ownership, retired paths and their remaining callers, duplicate decisions, and exception branches. Where a verification method relies on cases sharing one implementation, confirm in the diff that they do. A change to what the design leaves unchanged is a finding.
 
 ## Behavior
 

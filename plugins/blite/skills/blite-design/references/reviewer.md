@@ -12,7 +12,7 @@ Besides a decision that differs from what the user approved, these block: a stat
 
 The goal is the smallest set of checks where passing means the success definition is met and an implementation that meets it does not fail. Check that each success definition has a row, and that the row's pass condition is the result the success definition names, so that passing shows the definition met and not only that the method ran. Where a row checks one representative case, check that the design or the source establishes that the cases share that implementation.
 
-Block a pass condition that a correct implementation could fail: one that demands what the success definition does not name. Block a missing check only when you can name an implementation that passes the current checks while its success definition fails, with the input, state, and source location; otherwise it is a non-blocking suggestion. A case the success definition does not decide is a decision for the user, not a missing check.
+Block a pass condition that a correct implementation could fail: one that demands what the success definition does not name. Block a missing check only when you can name an implementation that follows this design, passes the current checks, and fails its success definition, with the input, state, and source location; otherwise it is a non-blocking suggestion. An implementation the design rules out is not a counterexample; the diff is checked against the design at review. Report as removable a check on behavior the design leaves unchanged, and cases listed separately that take one path in the source; cite the shared code. A case the success definition does not decide is a decision for the user, not a missing check.
 
 ## Edits
 
