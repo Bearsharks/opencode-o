@@ -23,6 +23,5 @@ The PR is done when:
 - its diff carries no noise (debug output, dead code, comments that restate the code) and its commits are small and ordered;
 - the checks still pass at its head;
 - it is ready for review, not a draft;
-- its title is `type(scope): subject`;
 - its body is under 40 lines with `## Why`, `## What changed`, and `## Verification`, and long evidence sits in a file or a PR comment linked from the body;
 - its head is pinned as the code to be judged.
