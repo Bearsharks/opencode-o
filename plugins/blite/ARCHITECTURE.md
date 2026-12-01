@@ -62,7 +62,7 @@ blite는 사용자가 허락한 목표를, 사용자가 지켜보지 않아도, 
 
 - 리드(Claude Code)는 흐름 스킬 `blite-mode`를 부르면 그 본문을 받고, 본문이 가리키는 전역 지침, 리드 지침, 도구 설명과 고른 playbook을 읽는다. 대화가 압축되면 SessionStart 훅이 리드에게 `blite-mode`를 다시 부르라고 지시하면서, `blite-flow`가 이 세션에 기록한 playbook, 단계, 작업 폴더를 함께 알려 준다.
 - 작업자는 `bstack-agent-run`이 작업지시서 앞에 붙이는 전역 지침과 자기 역할의 지침을 받는다. 무엇을 붙일지는 `config/models.json`의 `preamble`이 정한다.
-- plan 검수자는 `blite-flow`가 붙이는 그 스킬의 `references/reviewer.md`를, Shipping 작업자는 작업지시서가 가리키는 `skills/blite-shipping/references/shipping-worker.md`를 따른다.
+- plan 검수자는 `blite-flow`가 붙이는 그 스킬의 `references/reviewer.md`를, 구현 작업자와 Shipping 작업자는 작업지시서가 가리키는 그 스킬의 작업자용 문서(`blite-build/references/build-worker.md`, `blite-shipping/references/shipping-worker.md`)를 따른다. 리드는 이 문서를 읽지 않고 경로만 넘긴다.
 - 작업자를 돌리는 CLI(oc-lite)가 주는 기본 지침은 blite 밖에 있다. blite의 지침은 그것과 부딪히지 않게 쓴다.
 
 ## 다섯 분야 밖의 파일과 폴더

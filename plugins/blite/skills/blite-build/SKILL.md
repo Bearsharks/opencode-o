@@ -12,16 +12,10 @@ The goal is an implementation whose verification methods pass because the succes
 
 Preconditions: the requirements with their success definitions, the policies to keep or change, the agreed design, and the agreed verification method for each requirement.
 
-Start an `impl` worker with the write scope and the agreed requirements, design, and verification methods.
+Start an `impl` worker with the write scope and the agreed requirements, design, and verification methods. End the brief with `Follow <absolute path of this skill>/references/build-worker.md.` The worker's instructions are in that file; you do not need to read it.
 
-Accept the implementation when each requirement's agreed verification method passes at the head and was observed to fail when the behavior is absent.
+Accept the implementation when the worker's report shows each requirement's agreed verification method passing at the head and failing when the behavior is absent.
 
 ## PR
 
-The PR is done when:
-
-- its diff carries no noise (debug output, dead code, comments that restate the code) and its commits are small and ordered;
-- the checks still pass at its head;
-- it is ready for review, not a draft;
-- its body is under 40 lines with `## Why`, `## What changed`, and `## Verification`, and long evidence sits in a file or a PR comment linked from the body;
-- its head is pinned as the code to be judged.
+Ask the same worker for the PR. Accept it when the worker returns its URL and the pinned head SHA at which the checks passed.
