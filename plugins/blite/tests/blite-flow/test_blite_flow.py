@@ -158,14 +158,8 @@ class BliteFlowTest(Harness):
         block = brief.split("```jsonl\n", 1)[1].split("\n```", 1)[0]
         return [json.loads(line)["id"] for line in block.splitlines()]
 
-    def implement(self, *args, role="impl", error=None):
-        existing = set(self.root.glob("*")) if self.root.exists() else set()
-        proc = self.call(*(args or ("run", "--role", role)), "--message", "implement")
-        if error is None:
-            return self.run_id(proc)
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn(error, proc.stderr)
-        self.assertEqual(set(self.root.glob("*")) if self.root.exists() else set(), existing)
+    def implement(self):
+        return self.run_id(self.call("run", "--role", "impl", "--message", "implement"))
 
     # Tests
 
@@ -214,28 +208,15 @@ class BliteFlowTest(Harness):
 
         self.assertIn("advance one step", self.stage("3").stderr)
         self.assertIn("finish the current feature", self.stage("2", "--work", ".bstack/other").stderr)
-        self.assertIn("stage 2 needs approved plan documents: .bstack/wax/index.md: no plan review",
-                      self.stage("2").stderr)
-        prd = self.review("prd", answer="Looks complete to me.", code=1)
-        self.assertEqual(prd.verdict, "blite-flow: not approved: the answer does not start with "
-                                      "STATUS: done or STATUS: blocked")
-        self.assertIn("did not approve: the answer does not start", self.stage("2").stderr)
-        retry = self.review("ask", prd.run)
-        self.assertIn("Result format: start your answer with `STATUS: done`", self.brief(retry))
-        head = self.git("rev-parse", "HEAD")
-        self.assertEqual(retry.verdict, f"blite-flow: approved {head}:.bstack/wax/index.md")
-        moved = self.stage("2", "--work", ".bstack/wax")
+        moved = self.stage("2", "--work", ".bstack/wax")  # No plan review is needed to move on.
         self.assertEqual(moved.returncode, 0, moved.stderr)
-        self.assertEqual(json.loads(moved.stdout.split(" ", 2)[2])["approved"],
-                         {"prd": f"{head}:.bstack/wax/index.md"})
+        self.assertEqual(json.loads(moved.stdout.split(" ", 2)[2]),
+                         {"stage": 2, "work": ".bstack/wax", "checkout": str(self.cwd)})
         self.assertIn("do not go backward", self.stage("1", "--work", ".bstack/wax").stderr)
         self.say("system", parent=None, subtype="compact_boundary", logicalParentUuid=self.parent)
         self.say("user", "A synthetic summary", isCompactSummary=True)
         design = self.say("assistant", [{"type": "text", "text": "설계 제안"}])
         self.hook("PreCompact")
-        self.assertIn("stage 3 needs approved plan documents: .bstack/wax/design.md: no plan review",
-                      self.stage("3").stderr)
-        self.review("design")
         self.advance(3)
         later = [self.say("user", "구현을 맡기자."), self.say("assistant", "구현을 맡깁니다")]
         self.hook("Stop")
@@ -281,42 +262,21 @@ class BliteFlowTest(Harness):
         fresh = self.review("prd")
         self.assertEqual(self.received(fresh), [prompt, proposal, changed])
 
-        # A review recorded before blite-flow settled reviews asks again but keeps its delivery cursor.
-        path = self.plugin / "state" / "flow" / "reviews" / f"{fresh.run}.json"
-        legacy = json.loads(path.read_text())
-        for key in ("baseline", "outcome", "reason", "approved", "answered"):
-            legacy.pop(key)
-        path.write_text(json.dumps(legacy))
-        self.assertIn("predates reviews that blite-flow settles", self.stage("2").stderr)
-        again = self.review("ask", fresh.run)
-        self.assertEqual(self.received(again), [])
-        self.assertIn("blite-flow: approved", again.verdict)
-
-    def test_plan_review_pins_head_and_delivers_the_current_stage_after_the_cursor(self):
+    def test_plan_review_delivers_the_current_stage_after_the_cursor(self):
         prd, design = self.feature_repo()
-        sha = self.git("rev-parse", "HEAD")
         prompt = self.say("user", "제품 요구사항")
         self.assertEqual(self.stage("1", "--work", ".bstack/feature").returncode, 0)
         proposal = self.say("assistant", "Stage 1 proposal")
         approval = self.say("user", "동의합니다.")
-        self.refused(self.flow("plan-review", "design"), "no plan review; run blite-flow plan-review prd")
         (self.cwd / prd).write_text("Uncommitted PRD draft\n", encoding="utf-8")
-        self.refused(self.flow("plan-review", "prd"), "commit the draft")
-        self.git("add", "--", prd)
-        self.git("restore", "--source=HEAD", "--worktree", "--", prd)
-        self.refused(self.flow("plan-review", "prd"), "commit the draft")
-        self.git("restore", "--staged", "--", prd)
-        (self.cwd / prd).chmod(0o755)
-        self.refused(self.flow("plan-review", "prd"), "commit the draft")
-        (self.cwd / prd).chmod(0o644)
+        head = self.git("rev-parse", "HEAD")
 
-        first = self.review("prd")  # No Stop hook ran after the approval.
+        first = self.review("prd")  # No Stop hook ran after the approval, and the draft is not committed.
         brief = self.brief(first)
-        self.assertIn(f"Candidate: {sha}:{prd}\n", brief)
-        self.assertNotIn("Previous approved version", brief)
+        self.assertIn(f"Candidate: {self.cwd / prd}\n", brief)
+        self.assertNotIn("Requirements:", brief)
         self.assertEqual(self.received(first), [prompt, proposal, approval])
-        self.assertIn("STATUS: done", first.stdout)
-        self.assertEqual(first.verdict, f"blite-flow: approved {sha}:{prd}")
+        self.assertEqual(first.verdict, "EVIDENCE: nothing missed")  # The reviewer's answer, as written.
         direct = self.call("ask", first.run, "--message", "unrecorded input")
         self.assertEqual(direct.returncode, 2)
         self.assertIn("takes input only from the tool that started it", direct.stderr)
@@ -324,11 +284,10 @@ class BliteFlowTest(Harness):
 
         repeat = self.review("ask", first.run)
         self.assertEqual(self.received(repeat), [])
-        self.assertNotIn("Result format", self.brief(repeat))
         self.assertIn("previously supplied in this reviewer session", self.brief(repeat))
         followup = self.say("user", "새 변경을 승인합니다.")
         failed = self.review("ask", first.run, mode="fail", code=1)
-        self.assertIn("not approved: the reviewer run ended failed", failed.verdict)
+        self.assertEqual(failed.verdict, f"blite-flow: plan review {failed.run} ended without an answer")
         self.assertEqual(self.received(self.review("ask", first.run)), [followup])
         background = self.say("user", "백그라운드 검수 근거")
         running = self.start_review("ask", first.run)
@@ -342,108 +301,33 @@ class BliteFlowTest(Harness):
         self.gate.touch()
         self.assertEqual(self.call("wait", orphan.run, "--timeout", "4").returncode, 0)
         self.gate.unlink()
-        self.assertEqual(self.received(self.review("ask", orphan.run)), [])  # The next call settles it.
+        self.assertEqual(self.received(self.review("ask", orphan.run)), [])
         replacement = self.review("prd")
         self.assertEqual(self.received(replacement), [prompt, proposal, approval, followup, background])
 
         self.advance(2)
         design_rows = [self.say("assistant", "설계와 검증 제안"), self.say("user", "설계와 검증 제안 승인")]
         self.refused(self.flow("plan-review", "design", first.run), "takes no ID")
-        design_review = self.review("design")
+        design_review = self.review("design", edits={design: "Corrected design\n"})
+        self.assertIn(f"Candidate: {self.cwd / design}\nRequirements: {self.cwd / prd}\n",
+                      self.brief(design_review))
         self.assertEqual(self.received(design_review), design_rows)
-        self.assertIn(f"Approved requirements: {sha}:{prd}\n", self.brief(design_review))
+        # The reviewer's correction stays in the checkout; nothing is committed for it.
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((self.cwd / design).read_text(encoding="utf-8"), "Corrected design\n")
+        self.assertEqual(self.received(self.review("ask", first.run)), design_rows)
 
-        newer = self.commit(prd, "Revised requirements\n")
-        self.refused(self.flow("plan-review", "ask", design_review.run), "differs from the approved version")
-        amendment = self.review("ask", first.run)
-        self.assertIn(f"Candidate: {newer}:{prd}\n", self.brief(amendment))
-        self.assertIn(f"Previous approved version: {sha}:{prd}\n", self.brief(amendment))
-        self.assertEqual(self.received(amendment), design_rows)
-        self.implement(error="implementation starts at stage 3")
-        self.assertIn("review it against the current approved requirements", self.stage("3").stderr)
-        refreshed = self.review("ask", design_review.run)
-        self.assertIn(f"Approved requirements: {newer}:{prd}\n", self.brief(refreshed))
-        self.assertEqual(self.received(refreshed), [])
         self.advance(3)
-        impl = self.implement()
+        impl = self.implement()  # Implementation starts without plan review pins.
         implementation = self.worker_input(impl)["brief"]
-        self.assertIn(f"`{design}`: `{newer}:{design}`", implementation)
-        self.assertIn(f"`{prd}`: `{newer}:{prd}`", implementation)
+        self.assertNotIn("Approved plan documents", implementation)
         self.assertNotIn("```jsonl", implementation)
-        self.assertEqual(self.status(impl)["guard"], {"work": ".bstack/feature", "checkout": str(self.cwd)})
-        self.implement(role="hard")
-        self.implement("ask", impl)
-
-        changed = self.commit(design, "Changed threshold\n")
-        self.implement(error="design.md differs from the approved version")
-        manual = self.call("run", "--role", "feature-review", "--message", f"Candidate: {changed}:{design}")
-        self.run_id(manual)
-        self.implement(error="design.md differs from the approved version")
-        self.implement("ask", impl, error="design.md differs from the approved version")
-        self.say("user", "임계값 변경을 승인합니다.")
-        self.review("ask", design_review.run)
-        self.implement("ask", impl)
-
-    def test_gate_is_bound_to_the_feature_checkout_and_survives_archival(self):
-        prd, design = self.feature_repo()
-        self.say("user", "Build it")
-        self.assertEqual(self.stage("1", "--work", ".bstack/feature").returncode, 0)
-        self.say("assistant", "PRD proposal")
-        draft = self.git("rev-parse", "HEAD")
-        corrected = self.review("prd", edits={prd: "Corrected PRD\n"})
-        head = self.git("rev-parse", "HEAD")
-        self.assertEqual(corrected.verdict, f"blite-flow: approved {head}:{prd}")
-        self.assertEqual(self.git("rev-parse", "HEAD~1"), draft)
-        self.assertEqual(self.git("diff", "--name-only", draft, head), prd)
-        self.assertEqual(self.git("status", "--porcelain"), "")
-        self.advance(2)
-        self.say("assistant", "Design proposal")
-
-        moved = self.start_review("design")
-        self.commit("notes.md", "Lead wrote during the review\n")
-        self.assertEqual(self.finish(moved).returncode, 1)
-        self.assertEqual(moved.verdict, "blite-flow: not approved: HEAD moved during the review")
-        self.assertIn("did not approve: HEAD moved", self.stage("3").stderr)
-        (self.cwd / "draft notes.txt").write_text("Untracked before the review\n", encoding="utf-8")
-        stray = self.review("ask", moved.run, edits={design: "fixed\n", "product.txt": "outside\n"}, code=1)
-        self.assertEqual(stray.verdict, "blite-flow: not approved: files other than the candidate "
-                                        f"changed during the review: product.txt; the reviewer's edits to {design} "
-                                        "are left uncommitted")
-        (self.cwd / "product.txt").unlink()
-        self.git("restore", "--", design)
-        blocked = self.review("ask", moved.run, answer="STATUS: blocked\nEVIDENCE: a row is missing",
-                              edits={design: "partly fixed\n"}, code=1)
-        self.assertEqual(blocked.verdict, "blite-flow: not approved: the reviewer reported findings; "
-                                          f"the reviewer's edits to {design} are left uncommitted")
-        self.git("restore", "--", design)
-        self.say("user", "Approve the design again")
-        self.review("design")
-        self.advance(3)
-        bound = self.implement()
-        self.implement(error="without --worktree", *("run", "--role", "impl", "--worktree"))
-
-        linked = self.base / "linked checkout"
-        self.git("worktree", "add", "-q", "--detach", str(linked))
-        repo, self.cwd = self.cwd, linked
-        self.implement(error="work from its checkout")
-        self.implement("ask", bound, error="original checkout")
-        self.cwd = repo
 
         self.advance(4)
         (self.cwd / ".bstack" / "archive").mkdir()
         self.git("mv", ".bstack/feature", ".bstack/archive/feature")
-        self.git("commit", "-qm", "archive the bstack folder")
-        shipping = self.implement()
-        self.assertIn("`.bstack/archive/feature/design.md`", self.worker_input(shipping)["brief"])
-        (self.cwd / ".bstack" / "feature").mkdir()
-        self.implement(error="expected one bstack folder")
-        (self.cwd / ".bstack" / "feature").rmdir()
-
-        for name in ("BLITE_LEAD_SESSION", "BLITE_LEAD_TRANSCRIPT"):
-            self.env.pop(name)
-        unrelated = self.implement()  # Ordinary work in a session without a feature.
-        self.assertNotIn("guard", self.status(unrelated))
-        self.implement("ask", bound, error="from the lead session recording its stages")
+        archived = self.review("ask", first.run)
+        self.assertIn(f"Candidate: {self.cwd / '.bstack/archive/feature/index.md'}\n", self.brief(archived))
 
 
 if __name__ == "__main__":

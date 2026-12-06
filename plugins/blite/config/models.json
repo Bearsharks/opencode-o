@@ -15,10 +15,6 @@
     "plan-review": "instructions/roles/plan-review.md",
     "feature-review": "instructions/roles/feature-review.md"
   },
-  "guard": {
-    "impl": ["bin/blite-flow", "check-launch"],
-    "hard": ["bin/blite-flow", "check-launch"]
-  },
   "worker_env_drop": [
     "BLITE_LEAD_SESSION",
     "BLITE_LEAD_TRANSCRIPT"

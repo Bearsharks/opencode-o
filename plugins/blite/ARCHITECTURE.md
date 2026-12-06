@@ -21,7 +21,7 @@ blite는 사용자가 허락한 목표를, 사용자가 지켜보지 않아도, 
 | 4. 역할별 지침 | `instructions/roles/` | 한 역할이 어느 단계에서든 지는 책임과 권한의 한계 | 특정 단계에서만 하는 일, 흐름과 산출물 |
 | 5. 전역 도구 | `bin/`, `config/`, `docs/`, `hooks/`, `tests/` | 둘 이상의 스킬이나 단계가 쓰는 도구의 동작, 설정, 사용법 | 한 스킬만 쓰는 도구, 판정, 단계와 산출물에 대한 지식 |
 
-지금 전역 도구는 작업자를 띄우는 `bin/bstack-agent-run`과 그 설정, 기능의 단계·리드 원문·plan-review·구현 게이트를 맡는 `bin/blite-flow`, `hooks/`의 응답 언어·압축 복구·리드 원문 기록 훅, 그리고 blite를 고칠 때 돌리는 검사뿐이다. `bstack-agent-run`은 단계와 산출물을 모르고, 역할별 `guard` 설정으로만 `blite-flow`에 구현 시작을 묻는다. 단계와 산출물을 아는 도구는 `blite-flow` 하나이며, playbook의 정책 블록과 각 스킬의 `references/reviewer.md`만 읽는다. 전역 도구가 없어지면 분야 5도 없앤다.
+지금 전역 도구는 작업자를 띄우는 `bin/bstack-agent-run`과 그 설정, 기능의 단계·리드 원문·plan-review를 맡는 `bin/blite-flow`, `hooks/`의 응답 언어·압축 복구·리드 원문 기록 훅, 그리고 blite를 고칠 때 돌리는 검사뿐이다. `bstack-agent-run`은 단계와 산출물을 모른다. 단계와 산출물을 아는 도구는 `blite-flow` 하나이며, playbook의 정책 블록과 각 스킬의 `references/reviewer.md`만 읽는다. 전역 도구가 없어지면 분야 5도 없앤다.
 
 ## 규칙을 적을지
 

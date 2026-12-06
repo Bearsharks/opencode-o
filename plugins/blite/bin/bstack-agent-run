@@ -220,16 +220,6 @@ def show_config():
             return {}
         return value
 
-    for role, command in object_field("guard").items():
-        try:
-            guard_command(config, role)
-        except UsageError as error:
-            errors.append(str(error))
-            continue
-        if role not in ROLES:
-            errors.append(f"guard.{role}: unknown role")
-        elif not (PLUGIN_ROOT / command[0]).resolve().is_file():
-            errors.append(f"guard.{role}: not a file: {(PLUGIN_ROOT / command[0]).resolve()}")
     drop = config.get("worker_env_drop", [])
     if not isinstance(drop, list) or not all(map(nonempty_string, drop)):
         errors.append("worker_env_drop: expected a list of environment variable names")
@@ -374,45 +364,6 @@ def resolve_allowed_tools(config, plugin_root):
     return resolved
 
 
-def guard_command(config, role):
-    command = config.get("guard", {}).get(role)
-    if command is None:
-        return None
-    if (not isinstance(command, list) or not command or
-            not all(isinstance(part, str) and part for part in command)):
-        raise UsageError(f"invalid guard.{role}: expected a nonempty list of strings")
-    return [str((PLUGIN_ROOT / command[0]).resolve()), *command[1:]]
-
-
-def run_guard(config, role, cwd, args, parent):
-    """Ask the role's configured guard whether this launch may proceed.
-
-    The guard reads a JSON request on stdin and answers with JSON on stdout:
-    an optional `brief` to append and optional `data` that `ask` hands back.
-    Any other exit status refuses the launch with the guard's stderr.
-    """
-    command = guard_command(config, role)
-    if command is None:
-        return None, None
-    request = {"role": role, "cwd": str(cwd), "worktree": getattr(args, "worktree", None),
-               "parent": parent.get("guard") if parent else None,
-               "parent_id": parent["id"] if parent else None}
-    try:
-        proc = subprocess.run(command, cwd=cwd, input=json.dumps(request), capture_output=True,
-                              text=True, encoding="utf-8")
-    except OSError as error:
-        raise UsageError(f"launch guard failed to start: {error}") from error
-    if proc.returncode != 0:
-        raise UsageError(proc.stderr.strip() or f"launch guard refused the run (exit {proc.returncode})")
-    try:
-        answer = json.loads(proc.stdout or "{}")
-    except ValueError as error:
-        raise UsageError(f"launch guard returned invalid JSON: {error}") from error
-    if not isinstance(answer, dict) or not isinstance(answer.get("brief", ""), str):
-        raise UsageError("launch guard must return a JSON object with an optional string brief")
-    return answer.get("brief"), answer.get("data")
-
-
 def prepare(root, args, resources):
     config = read_config()
     parent = None
@@ -469,11 +420,7 @@ def prepare(root, args, resources):
         codex_config = parent["codex_config"] if parent else codex_overrides(config)
     compact = getattr(args, "compact", False)
     cwd = Path(parent["cwd"]) if parent and (claude or codex) else Path.cwd()
-    brief = get_brief(args)
-    addition, guard = run_guard(config, role, cwd, args, parent)
-    if addition:
-        brief += "\n\n" + addition
-    brief = brief.encode("utf-8")
+    brief = get_brief(args).encode("utf-8")
     opted_out, _ = prompt_body(brief)
     common_preamble = None if opted_out else preamble_path(config, "common")
     role_preamble = None if opted_out else preamble_path(config, role)
@@ -511,8 +458,6 @@ def prepare(root, args, resources):
         "ended_at": None,
         "cwd": str(cwd),
     }
-    if guard is not None:
-        meta["guard"] = guard
     if args.no_live_input or (parent and parent.get("live_input") is False):
         meta["live_input"] = False
     if claude:

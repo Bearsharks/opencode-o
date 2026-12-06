@@ -1026,40 +1026,6 @@ class BstackAgentRunTest(Harness):
         self.assertEqual({path.name for path in directory.iterdir()},
                          {"brief.md", "meta.json", "result.md"})
 
-
-    def test_guard_decides_launch_adds_brief_and_hands_its_data_to_ask(self):
-        guard = self.base / "fake guard"
-        log = self.base / "guard.jsonl"
-        guard.write_text(f"""#!/usr/bin/env python3
-import json, os, sys
-request = json.load(sys.stdin)
-with open({str(log)!r}, "a") as stream:
-    print(json.dumps(request), file=stream)
-if os.environ.get("FAKE_GUARD") == "refuse":
-    sys.exit("not yet: settle the plan")
-print(json.dumps({{"brief": "GUARD NOTE", "data": {{"scope": "feature"}}}}))
-""", encoding="utf-8")
-        guard.chmod(0o700)
-        self.config["guard"] = {"impl": [str(guard), "check"]}
-        self.write_config()
-        parent = self.run_id(self.call("run", "--role", "impl", "--message", "build"))
-        self.assertTrue(self.worker_input(parent)["brief"].endswith("build\n\nGUARD NOTE"))
-        self.assertEqual(self.status(parent)["guard"], {"scope": "feature"})
-        child = self.run_id(self.call("ask", parent, "--message", "again"))
-        self.assertEqual(self.status(child)["guard"], {"scope": "feature"})
-        requests = [json.loads(line) for line in log.read_text().splitlines()]
-        self.assertEqual([(r["role"], r["parent"], r["parent_id"]) for r in requests],
-                         [("impl", None, None), ("impl", {"scope": "feature"}, parent)])
-        self.env["FAKE_GUARD"] = "refuse"
-        existing = set(self.root.iterdir())
-        refused = self.call("run", "--role", "impl", "--message", "build")
-        self.assertEqual(refused.returncode, 2)
-        self.assertIn("not yet: settle the plan", refused.stderr)
-        self.assertEqual(set(self.root.iterdir()), existing)
-        self.assertFalse(refused.input_record.exists())
-        self.run_id(self.call("run", "--role", "explore", "--message", "unguarded"))
-        self.assertEqual(len(log.read_text().splitlines()), 3)
-
     def test_no_live_input_refuses_steer_queue_and_unflagged_ask(self):
         run_id = self.gated_run("--no-live-input")
         for kind in ("steer", "queue"):

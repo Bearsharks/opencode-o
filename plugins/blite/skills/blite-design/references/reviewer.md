@@ -1,6 +1,6 @@
 # Design review brief
 
-Check that the design is true to the source, that the requirements can be met within it, and that its verification methods show each success definition. Read the design skill, the approved requirements and the candidate at their supplied Git pins, and the approved proposal and user's reply in the approval source supplied in the brief. If you cannot verify approval, report that gap rather than inferring approval. If a previous approved version is supplied, compare against it and check the changed decisions against the new dialogue.
+Check that the design is true to the source, that the requirements can be met within it, and that its verification methods show each success definition. Read the design skill, the supplied requirements and candidate, and the approved proposal and user's reply in the approval source supplied in the brief. If you cannot verify approval, report that gap rather than inferring approval. On a re-review, check the changed decisions against the new dialogue.
 
 ## Design
 
@@ -19,6 +19,7 @@ Each success definition needs a row. For each row, ask three questions.
 3. **Is it needed, and is there a smaller check that achieves 1 and 2?** Take the check away. If no implementation that follows this design could then pass with a success definition unmet, the check is excess. A check on behavior the design leaves unchanged is excess. Cases listed separately that take one path in the source need one representative; cite the shared code.
 
 A yes to 1 or 2, an unneeded check, or a smaller check that does the same is a finding for the lead to settle with the user; the three weigh the same. Where a row relies on one representative case, check that the design or the source establishes that the cases share that implementation. A case the success definition does not decide is a decision for the user, not a missing check.
+On re-review, block a revision that merely appends pass conditions instead of rebuilding the verification table into the smallest set of checks that satisfies both directions.
 
 ## Edits
 

@@ -32,7 +32,3 @@ A role selects a model and an instruction file from `config/models.json`; `confi
 - **`ask` continues the session of an earlier run.** `run` starts a new one. `ask --compact` (OpenCode, Codex, and Claude Code workers) summarizes the session and waits for the summary before sending the message.
 - **`steer` and `queue` reach a worker that is still running.** `steer` arrives at its next step, `queue` after its current turn. A plan reviewer refuses both, and refuses `ask` from here; continue it with `blite-flow plan-review ask ID`.
 - **`interrupt` then `brief-bundle` hands a task over.** `brief-bundle` prints the original brief, every later message, and the last result, which is what a fresh worker needs.
-
-## Feature implementation
-
-While your session has a feature at stage 3 or later, `run --role impl|hard` and `ask` of such a run attach the approved PRD and design pins to the brief. They refuse to start before stage 3, from another checkout, with `--worktree`, or when a plan review is missing, unresolved, or does not match the current file. Settle what the refusal names, then launch again. Outside a feature, they start as usual.

@@ -1,7 +1,7 @@
 # Feature playbook
 
 <!-- blite-flow policy
-{"work_root":".bstack","archive":"archive","lead_stages":5,"implement_from_stage":3,"plan_reviews":{"prd":{"file":"index.md","skill":"blite-feature","approved_from_stage":2},"design":{"file":"design.md","skill":"blite-design","requires":"prd","approved_from_stage":3}}}
+{"work_root":".bstack","archive":"archive","lead_stages":5,"plan_reviews":{"prd":{"file":"index.md","skill":"blite-feature"},"design":{"file":"design.md","skill":"blite-design","requires":"prd"}}}
 -->
 
 This playbook is for requests to build a feature.
@@ -22,13 +22,13 @@ Five steps take one feature from request to merge. A step is finished when its a
 
 Before the first discussion of step 1, run `blite-flow stage 1 --work .bstack/<name>`. On entering each later step, run `blite-flow stage <step number>` once, before its first guidance or proposal. Do not go back a number when you revise an earlier artifact. When the work ends, run `blite-flow stage end`.
 
+In step 1, before drafting the PRD, assess the work's difficulty and set how much effort to spend on planning, implementation, and verification accordingly.
+
 ## Reviewed handoffs
 
-Steps 1 and 2 end with a plan review. Commit the user-approved draft, then run `blite-flow plan-review prd` for `index.md` or `blite-flow plan-review design` for `design.md`; continue the same reviewer with `blite-flow plan-review ask <ID>`. The document is final at the commit that `blite-flow: approved <commit>:<path>` names, which includes the reviewer's corrections when it made any. No second sign-off is needed when the reviewer made the correction.
+Steps 1 and 2 end with a plan review. Run `blite-flow plan-review prd` for the user-approved `index.md` or `blite-flow plan-review design` for `design.md`; send a revised document to the same reviewer with `blite-flow plan-review ask <ID>`. The document is final when its reviewer answers `STATUS: done`, with the reviewer's corrections when it made any. No second sign-off is needed when the reviewer made the correction.
 
-Step 2 works from `index.md` at the approved commit that `blite-flow stage 2` prints, read with `git show`. If `stage` refuses, settle the plan review it names first.
-
-Delegate implementation and rework from step 3 on, with `bstack-agent-run run --role impl …` or `bstack-agent-run ask …` from the feature checkout. If the launcher refuses, settle what it names, then delegate. Show the user an artifact at the commit its review named, not a reconstruction from chat or from a draft.
+Show the user an artifact as its file holds it, not a reconstruction from chat.
 
 ## After step 2
 
@@ -36,7 +36,7 @@ Committing and pushing the feature branch, opening the PR, merging a PR that pas
 
 ## Rework
 
-If a fix brings the implementation into line with the approved requirements, design, and verification methods, send it back to implementation without asking for approval again; the sources to name are `design.md` and `evidence/implementation.md`. If any of those agreements need to change, interrupt any implementation worker still running, then revise them in dependency order: requirements, then the design with its verification methods. Get the user's approval for each change. Settle the review of each revised document before delegating again; after a change to the requirements, that includes `design.md` even when it is unchanged. Keep the current stage while revising earlier artifacts.
+If a fix brings the implementation into line with the approved requirements, design, and verification methods, send it back to implementation without asking for approval again; the sources to name are `design.md` and `evidence/implementation.md`. If any of those agreements need to change, interrupt any implementation worker still running, then revise them in dependency order: requirements, then the design with its verification methods. Get the user's approval for each change, and have each revised document reviewed before delegating again. Keep the current stage while revising earlier artifacts.
 
 ## When review does not pass
 

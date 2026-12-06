@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep a lead's feature flow: stages, dialogue evidence, plan reviews, and the implementation gate.
+"""Keep a lead's feature flow: stages, dialogue evidence, and plan reviews.
 
 Workers are started with bstack-agent-run; this tool never runs a worker itself.
 """
@@ -121,7 +121,6 @@ def stage(args):
     if not checkout:
         raise UsageError("mark the stage from the feature checkout")
     work = work_name(args.work, rules) if args.work else None
-    approved = {}
 
     def decide(rows, active):
         if active:
@@ -131,11 +130,6 @@ def stage(args):
                 return None
             if value != "end" and value != active["stage"] + 1:
                 raise UsageError("lead stages advance one step at a time and do not go backward")
-            if value != "end":
-                try:
-                    approved.update(approvals(checkout, active["work"], rules, value)[1])
-                except UsageError as error:
-                    raise UsageError(f"stage {value} needs approved plan documents: {error}") from error
             return {"stage": value, "work": active["work"], "checkout": active["checkout"]}
         if value != 1:
             raise UsageError("no active feature; start with stage 1 --work")
@@ -150,8 +144,6 @@ def stage(args):
         raise UsageError(f"cannot verify the lead dialogue: {error}") from error
     shown = active or {"stage": "end"}
     line = {key: shown.get(key) for key in lead_dialogue.SCOPE}
-    if approved:
-        line["approved"] = approved
     print("blite-flow stage " + lead_dialogue.json_line(line))
     return 0
 
@@ -189,147 +181,17 @@ def agent(*args, stdin=None, cwd=None):
                           encoding="utf-8", env=env, cwd=cwd)
 
 
-def run_state(record, cwd):
+def answered(record, cwd):
+    """Whether the reviewer's turn ended with an answer, or None while it runs."""
     proc = agent("status", record["run"], cwd=cwd)
     if proc.returncode != 0:
         raise UsageError(f"cannot read plan review run {record['run']}: {proc.stderr.strip()}")
     meta = json.loads(proc.stdout)
-    if meta["role"] != "plan-review":
-        raise UsageError(f"not a plan review run: {record['run']}")
-    answer = ""
-    if meta["status"] == "done":
-        answer = agent("result", record["run"], cwd=cwd).stdout
-    return meta, answer
-
-
-def checkout_changes(checkout):
-    """Changed and untracked paths with their content hashes, to compare before and after a review."""
-    status = git(checkout, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
-    if status is None:
-        raise UsageError("cannot read the checkout's Git status")
-    changes = {}
-    for entry in filter(None, status.split(b"\0")):
-        path = os.fsdecode(entry[3:])
-        digest = git(checkout, "hash-object", "--", path) if (checkout / path).is_file() else b""
-        changes[path] = entry[:2].decode() + " " + (digest or b"").decode().strip()
-    return changes
-
-
-def settle(record, checkout):
-    """Turn a finished reviewer turn into an outcome, committing the reviewer's correction."""
-    meta, answer = run_state(record, checkout)
     if meta["status"] == "running":
-        return record
-    answered = meta["status"] == "done" and meta["exit_code"] == 0 and bool(answer.strip())
-    first = answer.strip().splitlines()[0].strip() if answered else ""
-    draft, candidate = record["pin"].split(":", 1)
-    outcome, reason, approved = "unsettled", None, None
-    if not answered:
-        outcome, reason = "failed", f"the reviewer run ended {meta['status']} without an answer"
-    elif first == "STATUS: blocked":
-        outcome, reason = "blocked", "the reviewer reported findings"
-    elif first != "STATUS: done":
-        outcome, reason = "malformed", "the answer does not start with STATUS: done or STATUS: blocked"
-    elif "baseline" not in record:
-        reason = "this review predates reviews that blite-flow settles; ask the reviewer again"
-    else:
-        head = (git(checkout, "rev-parse", "HEAD") or b"").decode().strip()
-        changes = checkout_changes(checkout)
-        before = record["baseline"]
-        others = sorted(path for path in set(changes) | set(before)
-                        if path != candidate and changes.get(path) != before.get(path))
-        file = checkout / candidate
-        if head != draft:
-            reason = "HEAD moved during the review"
-        elif others:
-            reason = "files other than the candidate changed during the review: " + ", ".join(others[:5])
-        elif candidate not in changes:
-            outcome, approved = "approved", record["pin"]
-        elif not file.is_file() or file.is_symlink() or not changes[candidate].startswith(" M"):
-            reason = "the reviewer left the candidate in a state other than an edited file"
-        elif git(checkout, "commit", "-q", "-m", f"docs: plan-review correction of {candidate}",
-                 "-m", f"Plan review: {record['run']}", "--", candidate) is None:
-            reason = "could not commit the reviewer's correction"
-        else:
-            corrected = git(checkout, "rev-parse", "HEAD").decode().strip()
-            outcome, approved = "approved", f"{corrected}:{candidate}"
-    if outcome != "approved" and git(checkout, "status", "--porcelain", "--", candidate):
-        reason += f"; the reviewer's edits to {candidate} are left uncommitted"
-    record.update(outcome=outcome, reason=reason, approved=approved, answered=answered)
-    path = records_dir() / f"{record['run']}.json"
-    path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return record
-
-
-def settled_records(checkout, work):
-    """Records of the feature, settling finished turns. The caller holds the review lock."""
-    records = load_records(checkout, work)
-    for record in records:
-        if "outcome" not in record:
-            settle(record, checkout)
-    return records
-
-
-def committed_clean(checkout, relative):
-    """Git reports no staged or unstaged change, and HEAD holds a regular file at the path."""
-    entry = git(checkout, "ls-tree", "HEAD", "--", relative)
-    status = git(checkout, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--", relative)
-    file = checkout / relative
-    return (bool(entry) and entry.split(b" ", 1)[0] == b"100644" and status == b"" and
-            file.is_file() and file.resolve() == file)
-
-
-def blob(checkout, pin):
-    return git(checkout, "cat-file", "blob", pin)
-
-
-def latest_approval(records, document):
-    """The most recent approved version of a document, or None."""
-    approved = [record["approved"] for record in records
-                if record["document"] == document and record.get("outcome") == "approved"]
-    return approved[-1] if approved else None
-
-
-def current_approval(checkout, records, document, folder, rules, requirements=None):
-    """The approval the current document stands on, or a refusal naming what to settle."""
-    spec = rules["plan_reviews"][document]
-    relative = (folder / spec["file"]).as_posix()
-    mine = [record for record in records if record["document"] == document]
-    if not mine:
-        raise UsageError(f"{relative}: no plan review; run blite-flow plan-review {document}")
-    last = mine[-1]
-    if "outcome" not in last:
-        raise UsageError(f"{relative}: wait for plan review {last['run']} to finish")
-    if last["outcome"] != "approved":
-        raise UsageError(f"{relative}: plan review {last['run']} did not approve: {last['reason']}")
-    pin = last["approved"]
-    if blob(checkout, f"HEAD:{relative}") != blob(checkout, pin) or not committed_clean(checkout, relative):
-        raise UsageError(f"{relative} differs from the approved version at {pin}; review the current version")
-    if requirements is not None:
-        reviewed = last.get("requirements")
-        if not reviewed or blob(checkout, reviewed) != blob(checkout, requirements):
-            raise UsageError(f"{relative}: review it against the current approved requirements")
-    return pin
-
-
-def approvals(checkout, work, rules, stage=None):
-    """Current approvals of the plan documents due by `stage` (all when None), with their dependencies."""
-    with review_lock():
-        records = settled_records(checkout, work)
-    folder = work_folder(checkout, work, rules)
-    reviews = rules["plan_reviews"]
-    due = {document for document, spec in reviews.items()
-           if stage is None or spec["approved_from_stage"] <= stage}
-    for document in list(due):
-        while reviews[document].get("requires"):
-            document = reviews[document]["requires"]
-            due.add(document)
-    pins = {}
-    for document, spec in reviews.items():
-        if document in due:
-            requirement = pins.get(spec["requires"]) if spec.get("requires") else None
-            pins[document] = current_approval(checkout, records, document, folder, rules, requirement)
-    return folder, pins
+        return None
+    if meta["status"] != "done" or meta["exit_code"] != 0:
+        return False
+    return bool(agent("result", record["run"], cwd=cwd).stdout.strip())
 
 
 # Plan review
@@ -349,7 +211,7 @@ def plan_review(args):
             raise UsageError("no active feature in this lead session; start with blite-flow stage 1 --work")
         if not checkout or str(checkout) != active["checkout"]:
             raise UsageError(f"run plan reviews from the feature checkout: {active['checkout']}")
-        records = settled_records(checkout, active["work"])
+        records = load_records(checkout, active["work"])
         parent = None
         if args.target == "ask":
             if not args.id or not RUN_ID.fullmatch(args.id):
@@ -366,52 +228,38 @@ def plan_review(args):
         if not spec:
             raise UsageError("unknown plan document; use " + " or ".join(rules["plan_reviews"]))
 
-        folder = work_folder(checkout, active["work"], rules)
-        candidate = (folder / spec["file"]).as_posix()
-        head = git(checkout, "rev-parse", "--verify", "HEAD")
-        if not head or not committed_clean(checkout, candidate):
-            raise UsageError(f"{candidate}: commit the draft, with no staged or unstaged change, first")
-        pin = f"{head.decode().strip()}:{candidate}"
-        requirements = None
-        if spec.get("requires"):
-            requirements = current_approval(checkout, records, spec["requires"], folder, rules)
-        previous = latest_approval(records, document)
+        folder = checkout / work_folder(checkout, active["work"], rules)
+        candidate = folder / spec["file"]
+        requirements = folder / rules["plan_reviews"][spec["requires"]]["file"] if spec.get("requires") else None
 
         mine = [row for row in rows if row.get("role") and all(row[key] == active[key] for key in lead_dialogue.SCOPE)]
         cursor = 0
         if parent:
             turns = [record for record in records if record["reviewer"] == parent["reviewer"]]
-            if any("outcome" not in record for record in turns):
+            ended = {record["run"]: answered(record, checkout) for record in turns}
+            if None in ended.values():
                 raise UsageError("wait for this reviewer's running turn before asking again")
-            received = [record for record in turns if record["session"] == session and record["answered"]]
+            received = [record for record in turns if record["session"] == session and ended[record["run"]]]
             cursor = max([record["through"] for record in received] or [0])
             seen = {uid for record in received for uid in record.get("sent", [])}
             if any(uid not in branch for uid in seen):
                 raise UsageError("this reviewer saw dialogue that was since rewound; start a new plan review")
-        correction = ""
-        if parent and turns[-1]["outcome"] == "malformed":
-            correction = ("\nResult format: start your answer with `STATUS: done` when nothing remains "
-                          "unresolved, or `STATUS: blocked` with your findings.\n")
         pending = [row for row in mine if row["seq"] > cursor and row["id"] in branch]
         if not parent and not pending:
             raise UsageError("no recorded dialogue in the current stage")
 
         skill = PLUGIN_ROOT / "skills" / spec["skill"]
         brief = (skill / "references" / "reviewer.md").read_text(encoding="utf-8").rstrip()
-        brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {pin}\n"
+        brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {candidate}\n"
         if requirements:
-            brief += f"Approved requirements: {requirements}\n"
-        if previous:
-            brief += f"Previous approved version: {previous}\n"
+            brief += f"Requirements: {requirements}\n"
         if pending:
             brief += ("\nApproval source: new lead dialogue; keep earlier approval evidence in this session. "
                       "Cite the relevant message IDs; do not read the lead's private logs.\n\n```jsonl\n"
                       + dialogue_block(pending) + "```\n")
         else:
             brief += "\nApproval source: lead dialogue previously supplied in this reviewer session.\n"
-        brief += correction
 
-        baseline = checkout_changes(checkout)
         route = (["ask", parent["run"]] if parent else
                  ["run", "--role", "plan-review", "--title", f"plan-review {document} {active['work']}"])
         launched = agent(*route, "--no-live-input", "--bg", "--brief", "-", stdin=brief, cwd=checkout)
@@ -421,64 +269,18 @@ def plan_review(args):
         run = re.fullmatch(r"id=(\S+)\n", launched.stdout)[1]
         record = {"run": run, "reviewer": parent["reviewer"] if parent else run, "session": session,
                   "checkout": str(checkout), "work": active["work"], "document": document,
-                  "stage": active["stage"], "pin": pin, "previous": previous, "requirements": requirements,
-                  "through": max([row["seq"] for row in pending] or [cursor]),
-                  "sent": [row["id"] for row in pending],
-                  "baseline": baseline, "at": now()}
+                  "stage": active["stage"], "through": max([row["seq"] for row in pending] or [cursor]),
+                  "sent": [row["id"] for row in pending], "at": now()}
         path = records_dir() / f"{run}.json"
         path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"id={run}", flush=True)
     waited = agent("wait", run, cwd=checkout)
     sys.stdout.write(waited.stdout)
     sys.stderr.write(waited.stderr)
-    if waited.returncode != 0:
-        return waited.returncode
-    with review_lock():
-        record = json.loads(path.read_text(encoding="utf-8"))
-        if "outcome" not in record:
-            record = settle(record, checkout)
-    if record["outcome"] == "approved":
-        print(f"blite-flow: approved {record['approved']}")
-        return 0
-    print(f"blite-flow: not approved: {record['reason']}")
-    return 1
-
-
-# Implementation gate, called by bstack-agent-run before an impl or hard launch
-
-def check_launch():
-    request = json.load(sys.stdin)
-    rules = policy()
-    checkout = checkout_root(Path(request["cwd"]))
-    bound = request.get("parent")
-    try:
-        session, transcript = lead_dialogue.environment()
-    except ValueError:
-        session = None
-    active = current(session, transcript)[1] if session else None
-    if bound:
-        if not checkout or str(checkout) != bound["checkout"]:
-            raise UsageError(f"continue this work in its original checkout: {bound['checkout']}")
-        if not active or active["work"] != bound["work"] or active["checkout"] != bound["checkout"]:
-            raise UsageError(f"continue {bound['work']} from the lead session recording its stages")
-    elif not active:
-        print("{}")  # Not feature work: nothing to check.
-        return 0
-    elif not checkout or str(checkout) != active["checkout"]:
-        raise UsageError(f"launch {active['work']} work from its checkout: {active['checkout']}")
-    if request.get("worktree") is not None:
-        raise UsageError("launch from the feature checkout without --worktree")
-    start = rules["implement_from_stage"]
-    if active["stage"] < start:
-        raise UsageError(f"implementation starts at stage {start}; {active['work']} is at stage {active['stage']}")
-    folder, pins = approvals(checkout, active["work"], rules)
-    files = {document: (folder / rules["plan_reviews"][document]["file"]).as_posix() for document in pins}
-    brief = ("## Approved plan documents\n\nUse these Git pins instead of drafts for this checkout. "
-             "If the brief pins a separate target, use that target's own inputs.\n"
-             + "".join(f"- `{files[document]}`: `{pin}`\n" for document, pin in pins.items()))
-    data = {key: active[key] for key in ("work", "checkout")}
-    print(json.dumps({"brief": brief, "data": data}, ensure_ascii=False))
-    return 0
+    if waited.returncode == 0 and not answered(record, checkout):
+        print(f"blite-flow: plan review {run} ended without an answer")
+        return 1
+    return waited.returncode
 
 
 def parser():
@@ -490,7 +292,6 @@ def parser():
     review = commands.add_parser("plan-review", help="review a plan document, or ask its reviewer again")
     review.add_argument("target", metavar="DOCUMENT|ask")
     review.add_argument("id", nargs="?")
-    commands.add_parser("check-launch", help="gate an implementation launch (called by bstack-agent-run)")
     return cli
 
 
@@ -502,9 +303,7 @@ def main():
     args = parser().parse_args()
     if args.command == "stage":
         return stage(args)
-    if args.command == "plan-review":
-        return plan_review(args)
-    return check_launch()
+    return plan_review(args)
 
 
 if __name__ == "__main__":
