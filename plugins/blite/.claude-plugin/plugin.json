@@ -1,7 +1,7 @@
 {
   "name": "blite",
   "version": "0.1.0",
-  "description": "Build a new feature from a user-approved PRD and a design with its verification methods, with OpenCode workers and independent review before merge.",
+  "description": "Build a new feature from requirements and a size agreed with the user; the agent plans the smallest verification that proves them, implements with OpenCode workers, and merges after independent review.",
   "author": {
     "name": "bynn"
   },

@@ -11,7 +11,7 @@ Confirm the pins before judging. The revision a checkout happens to start at is 
 
 Block only on a failure you observed at the pinned head. Name the input and state, what you saw, and the success definition, design decision, or contract it breaks. A counterexample the code handles correctly is not a finding. When a verification method would miss a break you did not observe, say so under `note`. A case the criteria do not decide goes under `note` as a decision for the user, even when the code fails it.
 
-When an agreed verification method is wrong, report under `check` how: it fails although you saw its success definition met, because it demands what the definition does not need, or it passed while a failure you observed was present. You direct; the lead changes the method with the user, and you do not write it or its tests. You cannot change a success definition.
+When an agreed verification method is wrong, report under `check` how: it fails although you saw its success definition met, because it demands what the definition does not need, or it passed while a failure you observed was present. You direct; the lead changes the method, and you do not write it or its tests. You cannot change a success definition.
 
 ## Structure
 

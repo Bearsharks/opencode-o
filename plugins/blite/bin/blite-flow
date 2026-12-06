@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep a lead's feature flow: stages, dialogue evidence, and plan reviews.
+"""Keep a lead's feature flow: stages, the lead dialogue log, and plan reviews.
 
 Workers are started with bstack-agent-run; this tool never runs a worker itself.
 """
@@ -196,81 +196,43 @@ def answered(record, cwd):
 
 # Plan review
 
-def dialogue_block(rows):
-    visible = ("id", "turn", "stage", "role", "parts")
-    return "".join(lead_dialogue.json_line({key: row[key] for key in visible}) + "\n" for row in rows)
-
-
 def plan_review(args):
     rules = policy()
+    spec = rules["plan"]
     session, transcript = lead()
     checkout = checkout_root(Path.cwd())
     with review_lock():
-        rows, active, branch = current(session, transcript)
+        _, active, _ = current(session, transcript)
         if not active:
             raise UsageError("no active feature in this lead session; start with blite-flow stage 1 --work")
         if not checkout or str(checkout) != active["checkout"]:
             raise UsageError(f"run plan reviews from the feature checkout: {active['checkout']}")
-        records = load_records(checkout, active["work"])
         parent = None
-        if args.target == "ask":
-            if not args.id or not RUN_ID.fullmatch(args.id):
-                raise UsageError("expected plan-review ask ID")
+        if args.target is not None:
+            if args.target != "ask" or not args.id or not RUN_ID.fullmatch(args.id):
+                raise UsageError("expected plan-review, or plan-review ask ID")
+            records = load_records(checkout, active["work"])
             parent = next((record for record in records if record["run"] == args.id), None)
             if parent is None:
                 raise UsageError(f"{args.id} is not a plan review of this feature in this checkout")
-            document = parent["document"]
-        elif args.id:
-            raise UsageError("a new plan review takes no ID; use plan-review ask ID to continue one")
-        else:
-            document = args.target
-        spec = rules["plan_reviews"].get(document)
-        if not spec:
-            raise UsageError("unknown plan document; use " + " or ".join(rules["plan_reviews"]))
+            turns = [record for record in records if record["reviewer"] == parent["reviewer"]]
+            if any(answered(record, checkout) is None for record in turns):
+                raise UsageError("wait for this reviewer's running turn before asking again")
 
         folder = checkout / work_folder(checkout, active["work"], rules)
-        candidate = folder / spec["file"]
-        requirements = folder / rules["plan_reviews"][spec["requires"]]["file"] if spec.get("requires") else None
-
-        mine = [row for row in rows if row.get("role") and all(row[key] == active[key] for key in lead_dialogue.SCOPE)]
-        cursor = 0
-        if parent:
-            turns = [record for record in records if record["reviewer"] == parent["reviewer"]]
-            ended = {record["run"]: answered(record, checkout) for record in turns}
-            if None in ended.values():
-                raise UsageError("wait for this reviewer's running turn before asking again")
-            received = [record for record in turns if record["session"] == session and ended[record["run"]]]
-            cursor = max([record["through"] for record in received] or [0])
-            seen = {uid for record in received for uid in record.get("sent", [])}
-            if any(uid not in branch for uid in seen):
-                raise UsageError("this reviewer saw dialogue that was since rewound; start a new plan review")
-        pending = [row for row in mine if row["seq"] > cursor and row["id"] in branch]
-        if not parent and not pending:
-            raise UsageError("no recorded dialogue in the current stage")
-
         skill = PLUGIN_ROOT / "skills" / spec["skill"]
         brief = (skill / "references" / "reviewer.md").read_text(encoding="utf-8").rstrip()
-        brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {candidate}\n"
-        if requirements:
-            brief += f"Requirements: {requirements}\n"
-        if pending:
-            brief += ("\nApproval source: new lead dialogue; keep earlier approval evidence in this session. "
-                      "Cite the relevant message IDs; do not read the lead's private logs.\n\n```jsonl\n"
-                      + dialogue_block(pending) + "```\n")
-        else:
-            brief += "\nApproval source: lead dialogue previously supplied in this reviewer session.\n"
+        brief += f"\n\nSkill: {skill / 'SKILL.md'}\nCandidate: {folder / spec['file']}\n"
 
         route = (["ask", parent["run"]] if parent else
-                 ["run", "--role", "plan-review", "--title", f"plan-review {document} {active['work']}"])
+                 ["run", "--role", "plan-review", "--title", f"plan-review {active['work']}"])
         launched = agent(*route, "--no-live-input", "--bg", "--brief", "-", stdin=brief, cwd=checkout)
         if launched.returncode != 0:
             sys.stderr.write(launched.stderr)
             return launched.returncode
         run = re.fullmatch(r"id=(\S+)\n", launched.stdout)[1]
         record = {"run": run, "reviewer": parent["reviewer"] if parent else run, "session": session,
-                  "checkout": str(checkout), "work": active["work"], "document": document,
-                  "stage": active["stage"], "through": max([row["seq"] for row in pending] or [cursor]),
-                  "sent": [row["id"] for row in pending], "at": now()}
+                  "checkout": str(checkout), "work": active["work"], "stage": active["stage"], "at": now()}
         path = records_dir() / f"{run}.json"
         path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"id={run}", flush=True)
@@ -289,8 +251,8 @@ def parser():
     stage_command = commands.add_parser("stage", help="start the next lead stage, or end the feature")
     stage_command.add_argument("stage", metavar="NUMBER|end")
     stage_command.add_argument("--work", metavar="PATH", help="repository-relative feature bstack folder")
-    review = commands.add_parser("plan-review", help="review a plan document, or ask its reviewer again")
-    review.add_argument("target", metavar="DOCUMENT|ask")
+    review = commands.add_parser("plan-review", help="review the plan document, or ask its reviewer again")
+    review.add_argument("target", nargs="?", metavar="ask")
     review.add_argument("id", nargs="?")
     return cli
 

@@ -86,9 +86,6 @@ if mode == "fail":
     print("tail " + "Y" * 100000 + " stderr final", file=sys.stderr)
     sys.exit(17)
 answer = os.environ.get("FAKE_REVIEW_ANSWER", "fake answer")
-if edits := os.environ.get("FAKE_REVIEW_EDITS"):
-    for path, content in json.loads(edits).items():
-        Path(path).write_text(content, encoding="utf-8")
 event("step_start", "step-start", messageID="msg_final")
 event("text", "text", text="🍀" * 6100 if mode == "long" else answer)
 if mode == "multipart":

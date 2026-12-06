@@ -1,52 +1,53 @@
 # Feature playbook
 
 <!-- blite-flow policy
-{"work_root":".bstack","archive":"archive","lead_stages":5,"plan_reviews":{"prd":{"file":"index.md","skill":"blite-feature"},"design":{"file":"design.md","skill":"blite-design","requires":"prd"}}}
+{"work_root":".bstack","archive":"archive","lead_stages":4,"plan":{"file":"index.md","skill":"blite-plan"}}
 -->
 
 This playbook is for requests to build a feature.
 
-The goal is a feature that works for the user, proven by verification methods agreed before implementation and judged by reviewers who did not write the feature.
+The goal is the feature the user asked for, proven with the least implementation and verification time. The user sets the requirements; everything after that is yours.
 
-Five steps take one feature from request to merge. A step is finished when its artifact exists as its skill defines it. Do not start a step before the preceding artifact is final.
+## Requirements and size
+
+With the user, agree the requirements and the policies the work changes or removes, as [blite-plan](../../blite-plan/SKILL.md) defines them, and the size of the work. This is the only agreement you ask for. Success definitions and policy changes are the user's; change or add one only with the user.
+
+| Size | When | Then |
+|---|---|---|
+| Simple | The change stays local, such as a value, an asset, geometry, text, or a contained bug fix. It adds no state and changes no saved data or contract between modules, and one run or a look shows the result. Finding where to change may still take investigation | Make the change, run that check, commit, and push to the base branch. Nothing below applies. |
+| Procedure | The change adds or moves state, changes saved data or a contract between modules, or holds several requirements whose verification needs designing | The four steps below. |
+| Split | The request holds results that can ship and be verified separately, and one plan for all of them would be large | Add each piece to `백로그` in order, then take the first and size it again. |
+
+## Steps
+
+A step is finished when its artifact exists as its skill defines it.
 
 | Step | Who | Artifact, in the bstack folder unless stated | Defined by |
 |---|---|---|---|
-| 1. PRD | Lead with the user, then the PRD reviewer | Reviewed `index.md` | [blite-feature](../../blite-feature/SKILL.md) |
-| 2. Design and verification | Lead with the user, then the design reviewer | Reviewed `design.md` | [blite-design](../../blite-design/SKILL.md) |
-| 3. Implement | `impl` worker | Verified implementation, with `evidence/implementation.md` | [blite-build](../../blite-build/SKILL.md) |
-| 4. Clean up and open the PR | `impl` worker | A ready PR at a pinned head, with the bstack folder archived | [blite-build](../../blite-build/SKILL.md) |
-| 5. Review and merge | Shipping worker with two `feature-review` sessions | Both verdicts and the merge commit | [blite-shipping](../../blite-shipping/SKILL.md) |
+| 1. Plan | Lead, then the plan reviewer | `index.md` | [blite-plan](../../blite-plan/SKILL.md) |
+| 2. Implement | `impl` worker | Verified implementation, with `evidence/implementation.md` | [blite-build](../../blite-build/SKILL.md) |
+| 3. Clean up and open the PR | `impl` worker | A ready PR at a pinned head, with the bstack folder archived | [blite-build](../../blite-build/SKILL.md) |
+| 4. Review and merge | Shipping worker with two `feature-review` sessions | Both verdicts and the merge commit | [blite-shipping](../../blite-shipping/SKILL.md) |
 
-## Stages
+Before you write the plan, run `blite-flow stage 1 --work .bstack/<name>`. On entering each later step, run `blite-flow stage <step number>` once. Do not go back a number when you revise the plan. When the work ends, run `blite-flow stage end`.
 
-Before the first discussion of step 1, run `blite-flow stage 1 --work .bstack/<name>`. On entering each later step, run `blite-flow stage <step number>` once, before its first guidance or proposal. Do not go back a number when you revise an earlier artifact. When the work ends, run `blite-flow stage end`.
+Step 1 ends with one `blite-flow plan-review`. Its answer does not gate step 2.
 
-In step 1, before drafting the PRD, assess the work's difficulty and set how much effort to spend on planning, implementation, and verification accordingly.
-
-## Reviewed handoffs
-
-Steps 1 and 2 end with a plan review. Run `blite-flow plan-review prd` for the user-approved `index.md` or `blite-flow plan-review design` for `design.md`; send a revised document to the same reviewer with `blite-flow plan-review ask <ID>`. The document is final when its reviewer answers `STATUS: done`, with the reviewer's corrections when it made any. No second sign-off is needed when the reviewer made the correction.
-
-Show the user an artifact as its file holds it, not a reconstruction from chat.
-
-## After step 2
-
-Committing and pushing the feature branch, opening the PR, merging a PR that passed step 5, and adding to the backlog after the merge are part of the work.
+Nothing after the requirements waits for the user: committing and pushing the feature branch, opening the PR, merging a PR that passed step 4, and adding to the backlog are part of the work.
 
 ## Rework
 
-If a fix brings the implementation into line with the approved requirements, design, and verification methods, send it back to implementation without asking for approval again; the sources to name are `design.md` and `evidence/implementation.md`. If any of those agreements need to change, interrupt any implementation worker still running, then revise them in dependency order: requirements, then the design with its verification methods. Get the user's approval for each change, and have each revised document reviewed before delegating again. Keep the current stage while revising earlier artifacts.
+If a fix brings the implementation into line with the plan, send it back to implementation; the sources to name are `index.md` and `evidence/implementation.md`. If the plan must change, interrupt any implementation worker still running, revise `index.md`, and delegate again. Keep the current stage while revising.
 
 ## When review does not pass
 
-Find why the Shipping findings were missed and fix the change, not only the findings. Follow the rework path above, then send the new PR head back to the same Shipping run. When a finding carries `check`, change the verification method with the user along the rework path: drop what the success definition does not need, or add the observed counterexample.
+Find why the Shipping findings were missed and fix the change, not only the findings. Follow the rework path above, then send the new PR head back to the same Shipping run. When a finding carries `check`, change the verification method along the rework path: drop what the success definition does not need, or add the observed counterexample.
 
 Escalate to the user if a finding says it cannot be closed, or if the PR has been reworked twice and still does not pass.
 
 ## Backlog
 
-After `MERGED`, work that was found but is not among the agreed verification methods goes to `백로그`, and behavior that merged wrong or incomplete goes to `알려진 문제`.
+After `MERGED`, work that was found but is not among the plan's verification methods goes to `백로그`, and behavior that merged wrong or incomplete goes to `알려진 문제`.
 
 ## Finish
 

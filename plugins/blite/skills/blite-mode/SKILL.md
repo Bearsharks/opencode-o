@@ -1,6 +1,6 @@
 ---
 name: blite-mode
-description: Lead work with blite's rules and workers. A request to build a feature goes through a user-approved PRD and a design with its verification methods, then worker implementation and independent review before merge; any other request follows the user's instructions. Use only when the user runs /blite:blite-mode, or when a session note says to invoke it again after a compaction.
+description: Lead work with blite's rules and workers. A request to build a feature starts with its requirements and size agreed with the user; the lead then plans the smallest verification that proves them, has workers implement, and merges after independent review without asking again. Any other request follows the user's instructions. Use only when the user runs /blite:blite-mode, or when a session note says to invoke it again after a compaction.
 ---
 
 # blite mode

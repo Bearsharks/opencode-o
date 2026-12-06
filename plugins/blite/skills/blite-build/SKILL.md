@@ -10,7 +10,7 @@ The goal is an implementation whose verification methods pass because the succes
 
 ## Code
 
-Preconditions: the requirements with their success definitions, the policies to keep or change, the agreed design, and the agreed verification method for each requirement.
+Preconditions: the requirements with their success definitions, the policies the work changes or removes, the agreed design, and the agreed verification method for each requirement.
 
 Start an `impl` worker with the write scope and the agreed requirements, design, and verification methods. End the brief with `Follow <absolute path of this skill>/references/build-worker.md.` The worker's instructions are in that file; you do not need to read it.
 
