@@ -16,6 +16,6 @@ Stages advance one at a time and never go back. Each call prints a `blite-flow s
 
 ## Plan review
 
-Call `plan-review` on the plan document as it is in the checkout; it need not be committed. Add no brief. Continue the same reviewer with `plan-review ask ID`. Do not edit the document while the reviewer works; run the call in the background if you have other work.
+Call `plan-review` on the plan document as it is in the checkout; it need not be committed. Add no brief and no dialogue. Continue the same reviewer with `plan-review ask ID`. Do not edit the document while the reviewer works; run the call in the background if you have other work.
 
-The call prints the run ID, waits, and prints the reviewer's answer. If the run ends without an answer, the last line says so (exit 1).
+The call prints the run ID, waits, and prints the reviewer's answer. If the run ends without an answer, the last line says so (exit 1). `plan-review` refuses to start when the current stage has no recorded dialogue, or when the reviewer saw dialogue that was since rewound; for the last, start a new plan review.

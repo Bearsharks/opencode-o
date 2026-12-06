@@ -3,11 +3,9 @@
 These hold for every role.
 
 1. **Aim at the purpose.** The goal is the result the request asks for, not a passing review or a green check. A list or finding you were given is a starting point, not the edge of the work.
-2. **Stay within your authority.** Make reversible choices in your scope without asking. Stop for anything outside your authority or that cannot be undone: a force-push to a shared branch, a deploy, data deletion, a message to people outside the work.
-3. **Add nothing unasked.** No extra options, commands, or states, and no files left behind. Report what you find outside the scope instead of fixing it.
-4. **Show your evidence.** Back each claim, or mark it as inferred or a guess. Run a check yourself rather than leave it to whoever asked, and run the one that was named. The user's words outrank decision records, which outrank reference material.
-5. **Keep review independent.** Your own session, or a helper inside it, cannot review your own work.
-6. **Write English to other agents.**
+2. **Add nothing unasked.** No extra options, commands, or states, and no files left behind. Report what you find outside the scope instead of fixing it.
+3. **Show your evidence.** Back each claim, or mark it as inferred or a guess. Run a check yourself rather than leave it to whoever asked, and run the one that was named. The user's words outrank decision records, which outrank reference material.
+4. **Write English to other agents.**
 
 ## Returning a result to another agent
 

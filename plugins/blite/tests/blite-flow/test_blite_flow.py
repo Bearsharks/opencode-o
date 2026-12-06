@@ -142,6 +142,13 @@ class BliteFlowTest(Harness):
     def brief(self, proc):
         return json.loads(proc.input_record.read_bytes())["brief"]
 
+    def received(self, proc):
+        brief = self.brief(proc)
+        if "```jsonl\n" not in brief:
+            return []
+        block = brief.split("```jsonl\n", 1)[1].split("\n```", 1)[0]
+        return [json.loads(line)["id"] for line in block.splitlines()]
+
     # Tests
 
     def test_compaction_note_names_the_recorded_flow_step_and_work_folder(self):
@@ -215,14 +222,14 @@ class BliteFlowTest(Harness):
         self.hook("Stop")
         self.assertNotIn("After closing", self.log.read_text(encoding="utf-8"))
 
-    def test_broken_transcript_keeps_the_log_and_blocks_plan_review(self):
+    def test_broken_transcript_keeps_the_log_and_rewound_dialogue_is_not_reused(self):
         self.feature_repo()
-        self.say("user", "<command-message>blite:blite-mode</command-message>\n"
-                         "<command-name>/blite:blite-mode</command-name>\n"
-                         "<command-args>Make the feature</command-args>")
+        prompt = self.say("user", "<command-message>blite:blite-mode</command-message>\n"
+                                  "<command-name>/blite:blite-mode</command-name>\n"
+                                  "<command-args>Make the feature</command-args>")
         self.say("user", "<command-message>context</command-message>\n<command-name>/context</command-name>")
         self.assertEqual(self.stage("1", "--work", ".bstack/feature").returncode, 0)
-        self.say("assistant", "Proposal A")
+        proposal = self.say("assistant", "Requirements A")
         agreed = self.say("user", "Agree A")
         self.hook("Stop")
         saved = self.log.read_bytes()
@@ -233,22 +240,30 @@ class BliteFlowTest(Harness):
         self.refused(self.flow("plan-review"), "cannot verify the lead dialogue")
         self.transcript.write_text(lines, encoding="utf-8")
         self.parent = agreed
-        self.review()
-        self.assertEqual(self.messages()[0]["parts"], [{"type": "text", "text": "Make the feature"}])
 
-    def test_plan_review_sends_only_the_plan_and_continues_the_same_reviewer(self):
+        first = self.review()
+        self.assertEqual(self.received(first), [prompt, proposal, agreed])
+        self.assertEqual(self.messages()[0]["parts"], [{"type": "text", "text": "Make the feature"}])
+        self.parent = proposal  # The user rewinds to before the agreement and answers differently.
+        changed = self.say("user", "Make it B instead")
+        self.refused(self.flow("plan-review", "ask", first.run), "since rewound; start a new plan review")
+        fresh = self.review()
+        self.assertEqual(self.received(fresh), [prompt, proposal, changed])
+
+    def test_plan_review_sends_the_plan_and_the_current_stage_after_the_cursor(self):
         plan = self.feature_repo()
-        self.say("user", "제품 요구사항")
+        prompt = self.say("user", "제품 요구사항")
         self.refused(self.flow("plan-review"), "no active feature")
         self.assertEqual(self.stage("1", "--work", ".bstack/feature").returncode, 0)
+        proposal = self.say("assistant", "요구사항과 크기 제안")
+        agreed = self.say("user", "그렇게 해라")
         (self.cwd / plan).write_text("Uncommitted plan draft\n", encoding="utf-8")
 
-        first = self.review()  # The draft is not committed.
+        first = self.review()  # No Stop hook ran after the agreement, and the draft is not committed.
         brief = self.brief(first)
         self.assertIn("# Plan reviewer\n", brief)  # The role preamble.
-        self.assertIn("# Plan review brief\n", brief)
-        self.assertTrue(brief.endswith(f"/skills/blite-plan/SKILL.md\nCandidate: {self.cwd / plan}\n"))
-        self.assertNotIn("```jsonl", brief)  # The reviewer judges the plan, not the dialogue.
+        self.assertIn(f"/skills/blite-plan/SKILL.md\nCandidate: {self.cwd / plan}\n\nUser dialogue: ", brief)
+        self.assertEqual(self.received(first), [prompt, proposal, agreed])
         self.assertEqual(first.verdict, "F-02 OK")  # The reviewer's answer, as written.
         for target in (["prd"], ["ask"], ["ask", "not-a-run"], [first.run]):
             self.refused(self.flow("plan-review", *target), "expected plan-review, or plan-review ask ID")
@@ -257,21 +272,33 @@ class BliteFlowTest(Harness):
         self.assertIn("takes input only from the tool that started it", direct.stderr)
         self.assertEqual(self.call("steer", first.run, "--message", "x").returncode, 4)
 
+        repeat = self.review("ask", first.run)
+        self.assertEqual(self.received(repeat), [])
+        self.assertIn("User dialogue: supplied earlier in this reviewer session.", self.brief(repeat))
+        followup = self.say("user", "검증은 내가 보고 ok 하면 끝")
         failed = self.review("ask", first.run, mode="fail", code=1)
         self.assertEqual(failed.verdict, f"blite-flow: plan review {failed.run} ended without an answer")
+        self.assertEqual(self.received(self.review("ask", first.run)), [followup])
+        background = self.say("user", "백그라운드 검수 근거")
         running = self.start_review("ask", first.run)
         self.refused(self.flow("plan-review", "ask", first.run), "running turn")
         self.assertEqual(self.finish(running).returncode, 0)
+        self.assertEqual(self.received(running), [background])
+        self.assertEqual(self.received(self.review("ask", running.run)), [])
         orphan = self.start_review("ask", first.run)
         orphan.kill()  # The lead's waiting call dies; the reviewer keeps going.
         orphan.communicate()
         self.gate.touch()
         self.assertEqual(self.call("wait", orphan.run, "--timeout", "4").returncode, 0)
         self.gate.unlink()
-        again = self.brief(self.review("ask", orphan.run))
-        self.assertTrue(again.endswith(brief[brief.index("# Plan review brief\n"):]))
+        self.assertEqual(self.received(self.review("ask", orphan.run)), [])
+        replacement = self.review()
+        self.assertEqual(self.received(replacement), [prompt, proposal, agreed, followup, background])
 
-        self.advance(2, 3)
+        self.advance(2)
+        rework = [self.say("assistant", "검증 방법을 바꿉니다"), self.say("user", "좋다")]
+        self.assertEqual(self.received(self.review("ask", first.run)), rework)  # Only the current stage.
+        self.advance(3)
         (self.cwd / ".bstack" / "archive").mkdir()
         self.git("mv", ".bstack/feature", ".bstack/archive/feature")
         archived = self.review("ask", first.run)

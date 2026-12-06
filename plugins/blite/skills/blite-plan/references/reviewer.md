@@ -1,6 +1,6 @@
 # Plan review brief
 
-The plan's goal is, for each requirement, the most efficient verification method that holds in both directions: passing means the success definition is met, and meeting the success definition means passing. Find only whether a better method exists. Read the skill and the candidate, and check what each verification relies on against the source in this checkout.
+The plan's goal is, for each requirement, the most efficient verification method that holds in both directions: passing means the success definition is met, and meeting the success definition means passing. Find only whether a better method exists. Read the skill, the candidate, and the user's words in the supplied dialogue, which tell what each success definition must show. Check what each verification relies on against the source in this checkout.
 
 For each requirement, ask:
 

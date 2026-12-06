@@ -10,13 +10,13 @@ The goal is the feature the user asked for, proven with the least implementation
 
 ## Requirements and size
 
-With the user, agree the requirements and the policies the work changes or removes, as [blite-plan](../../blite-plan/SKILL.md) defines them, and the size of the work. This is the only agreement you ask for. Success definitions and policy changes are the user's; change or add one only with the user.
+Before the first discussion, run `blite-flow stage 1 --work .bstack/<name>`. With the user, agree the requirements and the policies the work changes or removes, as [blite-plan](../../blite-plan/SKILL.md) defines them, and the size of the work. This is the only agreement you ask for. Success definitions and policy changes are the user's; change or add one only with the user.
 
 | Size | When | Then |
 |---|---|---|
-| Simple | The change stays local, such as a value, an asset, geometry, text, or a contained bug fix. It adds no state and changes no saved data or contract between modules, and one run or a look shows the result. Finding where to change may still take investigation | Make the change, run that check, commit, and push to the base branch. Nothing below applies. |
+| Simple | The change stays local, such as a value, an asset, geometry, text, or a contained bug fix. It adds no state and changes no saved data or contract between modules, and one run or a look shows the result. Finding where to change may still take investigation | Run `blite-flow stage end`. Make the change, run that check, commit, and push to the base branch. Nothing below applies. |
 | Procedure | The change adds or moves state, changes saved data or a contract between modules, or holds several requirements whose verification needs designing | The four steps below. |
-| Split | The request holds results that can ship and be verified separately, and one plan for all of them would be large | Add each piece to `백로그` in order, then take the first and size it again. |
+| Split | The request holds results that can ship and be verified separately, and one plan for all of them would be large | Run `blite-flow stage end`. Add each piece to `백로그` in order, then take the first and size it again. |
 
 ## Steps
 
@@ -29,7 +29,7 @@ A step is finished when its artifact exists as its skill defines it.
 | 3. Clean up and open the PR | `impl` worker | A ready PR at a pinned head, with the bstack folder archived | [blite-build](../../blite-build/SKILL.md) |
 | 4. Review and merge | Shipping worker with two `feature-review` sessions | Both verdicts and the merge commit | [blite-shipping](../../blite-shipping/SKILL.md) |
 
-Before you write the plan, run `blite-flow stage 1 --work .bstack/<name>`. On entering each later step, run `blite-flow stage <step number>` once. Do not go back a number when you revise the plan. When the work ends, run `blite-flow stage end`.
+On entering each later step, run `blite-flow stage <step number>` once. Do not go back a number when you revise the plan. When the work ends, run `blite-flow stage end`.
 
 Step 1 ends with one `blite-flow plan-review`. Its answer does not gate step 2.
 
