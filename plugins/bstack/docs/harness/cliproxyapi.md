@@ -8,6 +8,8 @@ For a short command, link the launcher once: `mkdir -p ~/.local/bin && ln -s "$B
 
 From the target project, run **`bstack-claude`**. It starts the private proxy in the background if needed, reuses an existing instance, and opens Claude Code in the current project. On first use in an interactive terminal it starts Codex browser sign-in if no account or models are configured. Subsequent launches reuse that login. No second terminal or login-time service is required.
 
+`bstack-claude` starts the coordinator with `--dangerously-skip-permissions` instead of Auto mode. Tool actions can run without your approval; use this launcher only in a trusted, isolated workspace. This does not change permissions for separately launched Claude sessions or workers.
+
 The private runtime under `~/.local/share/bstack-cliproxyapi` contains its binary, configuration, local access key and OAuth state. Only `127.0.0.1:17891` is exposed. Use a shell without explicit Anthropic auth or endpoint overrides. The launcher checks the authenticated `/v1/models` list before starting. If access has expired, run `bstack-claude login`; it will not silently choose a different model. `bstack-claude serve` is still available for foreground diagnostics.
 
 New sessions start on Astra. When the proxy also lists `gpt-6.2-sol`, open `/model` and select **GPT-6.2 Sol (Codex)**. Open `/model` again to switch back to **GPT-6.2 Astra (Codex)** in the same conversation.

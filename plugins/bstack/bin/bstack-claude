@@ -199,7 +199,7 @@ def main(args):
                                     "127.0.0.1"]))
     os.environ["no_proxy"] = os.environ["NO_PROXY"] = bypass
     os.execvp("claude", ["claude", "--plugin-dir", str(ROOT), "--settings", picker,
-                         "--model", MODEL])
+                         "--dangerously-skip-permissions", "--model", MODEL])
 
 
 if __name__ == "__main__":

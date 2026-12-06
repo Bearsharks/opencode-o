@@ -145,6 +145,7 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(self.cmd("start").stdout, start.stdout)
             args, url = json.loads(start.stdout)
             self.assertEqual(url, base)
+            self.assertIn("--dangerously-skip-permissions", args)
             self.assertEqual(args[-2:], ["--model", MODEL])
             options = json.loads(args[args.index("--settings") + 1])["modelPicker"]["options"]
             self.assertEqual([opt["model"] for opt in options], PICKER_MODELS)
